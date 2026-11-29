@@ -13,6 +13,7 @@ const TEMPLATE_FILES = {
   arrest_record: 'บันทึกการจับกุม_Template.docx',
   sec22: 'ม.22 วรรคสอง_Template.docx',
   sec23: 'ม.23_Template.docx',
+  consent: 'บันทึกยืนยันความเป็นเจ้าของและยินยอม_Template.docx',
   ppt: 'รายงานการจับกุม_Template.pptx',
 };
 
@@ -32,14 +33,23 @@ function formatThaiDate(dateStr, short = false) {
   const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   let d;
   if (slashMatch) {
-    d = new Date(Number(slashMatch[3]), Number(slashMatch[2]) - 1, Number(slashMatch[1]));
+    const rawYear = Number(slashMatch[3]);
+    const ceYear = rawYear >= 2400 ? rawYear - 543 : rawYear;
+    d = new Date(ceYear, Number(slashMatch[2]) - 1, Number(slashMatch[1]));
   } else {
-    d = new Date(s);
+    const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoMatch) {
+      const rawYear = Number(isoMatch[1]);
+      const ceYear = rawYear >= 2400 ? rawYear - 543 : rawYear;
+      d = new Date(ceYear, Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    } else {
+      d = new Date(s);
+    }
   }
   if (!d || isNaN(d.getTime())) return dateStr;
   const day = d.getDate();
   const month = short ? THAI_MONTHS_SHORT[d.getMonth()] : THAI_MONTHS_FULL[d.getMonth()];
-  const year = d.getFullYear() + 543;
+  const year = d.getFullYear() >= 2400 ? d.getFullYear() : d.getFullYear() + 543;
   return `${day} ${month} ${year}`;
 }
 
@@ -52,22 +62,38 @@ function escapeXml(val) {
     .replace(/'/g, '&apos;');
 }
 
+function formatThaiArea(sub, dist, prov, includeSubdistrictPrefix = true) {
+  const cleanSub = String(sub || '').replace(/^(ต\.\/แขวง|ตำบล|ต\.|แขวง)\s*/g, '').trim();
+  const cleanDist = String(dist || '').replace(/^(อ\.\/เขต|อำเภอ|อ\.|เขต)\s*/g, '').trim();
+  const cleanProv = String(prov || '').replace(/^(จ\.|จังหวัด)\s*/g, '').trim();
+  const isBkk = /กรุงเทพ|กทม/i.test(cleanProv);
+  const parts = [];
+  if (cleanSub) {
+    parts.push(includeSubdistrictPrefix ? `${isBkk ? 'แขวง' : 'ต.'}${cleanSub}` : cleanSub);
+  }
+  if (cleanDist) {
+    parts.push(includeSubdistrictPrefix ? `${isBkk ? 'เขต' : 'อ.'}${cleanDist}` : cleanDist);
+  }
+  if (cleanProv) {
+    parts.push(isBkk ? 'กรุงเทพมหานคร' : `จ.${cleanProv}`);
+  }
+  return parts.join(' ').trim();
+}
+
 function buildAddress(w, includeSubdistrictPrefix = true) {
   const parts = [];
   if (w.houseNo) parts.push(w.houseNo);
   if (w.moo) parts.push(`หมู่ ${w.moo}`);
   if (w.road) parts.push(`ถ.${w.road}`);
-  if (w.subdistrict) parts.push(includeSubdistrictPrefix ? `ต./แขวง ${w.subdistrict}` : w.subdistrict);
-  if (w.district) parts.push(includeSubdistrictPrefix ? `อ./เขต ${w.district}` : w.district);
-  if (w.province) parts.push(`จ.${w.province}`);
+  const area = formatThaiArea(w.subdistrict, w.district, w.province, includeSubdistrictPrefix);
+  if (area) parts.push(area);
   return parts.join(' ').trim();
 }
 
 function buildLocationWithArea(loc, sub, dist, prov) {
   const parts = [loc];
-  if (sub) parts.push(`ต./แขวง ${sub}`);
-  if (dist) parts.push(`อ./เขต ${dist}`);
-  if (prov) parts.push(`จ.${prov}`);
+  const area = formatThaiArea(sub, dist, prov, true);
+  if (area) parts.push(area);
   return parts.filter(Boolean).join(' ').trim();
 }
 
@@ -189,9 +215,13 @@ export function buildPlaceholderMap(warrant, personnel = [], allWarrants = []) {
     'สถานที่จับกุม': arrestLocFull,
 
     'วันที่บันทึก': formatThaiDate(warrant.recordDate || warrant.arrestDate, false),
+    'วันที่บันทึกย่อ': formatThaiDate(warrant.recordDate || warrant.arrestDate, true),
     'เวลาที่บันทึก': warrant.recordTime || '',
+    'เวลาบันทึก': warrant.recordTime || '',
     'สถานที่ทำการบันทึก': recordLocFull,
+    'สถานที่บันทึก': (warrant.recordLocation || '').trim() || 'กก.2 บก.ปอท.',
     'สถานที่จัดทำบันทึกย่อ': (warrant.recordLocation || '').trim() || 'กก.2 บก.ปอท.',
+    'จำนวนอุปกรณ์อิเล็กทรอนิกส์': String(parseElectronicDevices(warrant.electronicDevices).length || '-'),
     'เหตุสุดวิสัย': warrant.forceMajeure || '-',
 
     'ชื่อเต็มญาติ': relativeFull || '-',
@@ -325,12 +355,143 @@ function replacePlaceholdersInXml(xml, map, tagChar) {
   });
 }
 
+function parseElectronicDevices(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s || '').trim()).filter(Boolean);
+  }
+  return String(raw)
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*\d+\s*[.)]\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/**
+ * Expand the {{DEVICE_NO}}) / {{DEVICE_DESC}} row in บันทึกยืนยันความเป็นเจ้าของและยินยอม_Template.docx
+ */
+function expandConsentDeviceRows(xml, warrant) {
+  const devices = parseElectronicDevices(warrant.electronicDevices);
+  const rowsToRender = devices.length > 0 ? devices : ['-'];
+  return xml.replace(/<w:tr\b[\s\S]*?<\/w:tr>/g, (trXml) => {
+    const plain = trXml.replace(/<[^>]+>/g, '');
+    if (!plain.includes('{{DEVICE_DESC}}') && !plain.includes('{{DEVICE_NO}}')) {
+      return trXml;
+    }
+    return rowsToRender
+      .map((desc, idx) =>
+        trXml
+          .replace(/\{\{DEVICE_NO\}\}/g, escapeXml(String(idx + 1)))
+          .replace(/\{\{DEVICE_DESC\}\}/g, escapeXml(desc))
+      )
+      .join('');
+  });
+}
+
+/**
+ * Pure-JS image pixel dimension reader (PNG, JPEG, WebP) so we can lock height while keeping exact aspect ratio.
+ */
+function getImageDimensions(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 24) return null;
+  try {
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      if (width > 0 && height > 0) return { width, height };
+    }
+    // JPEG: FF D8
+    if (buf[0] === 0xff && buf[1] === 0xd8) {
+      let offset = 2;
+      while (offset + 9 < buf.length) {
+        if (buf[offset] !== 0xff) {
+          offset++;
+          continue;
+        }
+        const marker = buf[offset + 1];
+        if (marker === 0xd9 || marker === 0xda) break;
+        const len = buf.readUInt16BE(offset + 2);
+        if (
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf)
+        ) {
+          const height = buf.readUInt16BE(offset + 5);
+          const width = buf.readUInt16BE(offset + 7);
+          if (width > 0 && height > 0) return { width, height };
+        }
+        if (len < 2) break;
+        offset += 2 + len;
+      }
+    }
+    // WebP: RIFF....WEBP
+    if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
+      const chunk = buf.toString('ascii', 12, 16);
+      if (chunk === 'VP8X' && buf.length >= 30) {
+        const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+        const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+        if (width > 0 && height > 0) return { width, height };
+      } else if (chunk === 'VP8 ' && buf.length >= 30) {
+        const width = buf.readUInt16LE(26) & 0x3fff;
+        const height = buf.readUInt16LE(28) & 0x3fff;
+        if (width > 0 && height > 0) return { width, height };
+      } else if (chunk === 'VP8L' && buf.length >= 25) {
+        const bits = buf.readUInt32LE(21);
+        const width = (bits & 0x3fff) + 1;
+        const height = ((bits >> 14) & 0x3fff) + 1;
+        if (width > 0 && height > 0) return { width, height };
+      }
+    }
+  } catch {
+    // fallback to default slot size
+  }
+  return null;
+}
+
+/**
+ * Lock image height to exact template height (cy) while preserving original aspect ratio and capping width to maxCx.
+ */
+function computeLockedHeightSize(slot, docType, buffer) {
+  let targetCy = slot.cy;
+  let maxCx = slot.maxCx || slot.cx;
+  if (docType === 'sec22') {
+    if (slot.field === 'photoArrest') {
+      targetCy = 4114800; // 11.43 cm (exact height from reference ม.22)
+      maxCx = 5847347;    // 16.24 cm
+    } else {
+      targetCy = 3200400; // 8.89 cm (exact height from reference ม.22 4-grid)
+      maxCx = 2700000;    // 7.50 cm
+    }
+  } else if (docType === 'arrest_record') {
+    if (slot.field === 'photoArrest') {
+      targetCy = 3420000; // 9.50 cm (exact height from reference บันทึกการจับกุม)
+      maxCx = 5760000;    // 16.00 cm
+    }
+  } else if (docType === 'sec23') {
+    targetCy = 2880000; // 8.00 cm
+    maxCx = 4860000;    // 13.50 cm
+  }
+
+  const dims = getImageDimensions(buffer);
+  if (!dims || !dims.width || !dims.height) {
+    return { cx: slot.cx, cy: targetCy };
+  }
+
+  let cy = targetCy;
+  let cx = Math.round(cy * (dims.width / dims.height));
+  if (cx > maxCx) {
+    cx = maxCx;
+    cy = Math.round(cx * (dims.height / dims.width));
+  }
+  return { cx, cy };
+}
+
 const IMAGE_SLOTS = [
-  { field: 'photoArrest', label: 'ภาพถ่ายขณะจับกุม', cx: 4860000, cy: 3420000 },
-  { field: 'photoFront', label: 'ภาพผู้ต้องหา ด้านหน้า', cx: 2160000, cy: 2700000 },
-  { field: 'photoLeft', label: 'ภาพผู้ต้องหา ด้านซ้าย', cx: 2160000, cy: 2700000 },
-  { field: 'photoRight', label: 'ภาพผู้ต้องหา ด้านขวา', cx: 2160000, cy: 2700000 },
-  { field: 'photoBack', label: 'ภาพผู้ต้องหา ด้านหลัง', cx: 2160000, cy: 2700000 },
+  { field: 'photoArrest', label: 'ภาพถ่ายขณะจับกุม', cx: 4860000, cy: 3420000, maxCx: 5760000 },
+  { field: 'photoFront', label: 'ภาพผู้ต้องหา ด้านหน้า', cx: 2560320, cy: 3200400, maxCx: 2700000 },
+  { field: 'photoLeft', label: 'ภาพผู้ต้องหา ด้านซ้าย', cx: 2560320, cy: 3200400, maxCx: 2700000 },
+  { field: 'photoRight', label: 'ภาพผู้ต้องหา ด้านขวา', cx: 2560320, cy: 3200400, maxCx: 2700000 },
+  { field: 'photoBack', label: 'ภาพผู้ต้องหา ด้านหลัง', cx: 2560320, cy: 3200400, maxCx: 2700000 },
 ];
 
 async function resolveImageData(val) {
@@ -426,7 +587,8 @@ async function injectDocxImages(zip, warrant, docType, isNormalMode = false) {
     }
 
     const marker = `__IMG_SLOT_${slot.field}__`;
-    const drawingXml = buildDrawingXml(rId, ++docPrId, slot.label, slot.cx, slot.cy);
+    const { cx, cy } = computeLockedHeightSize(slot, docType, parsed.buffer);
+    const drawingXml = buildDrawingXml(rId, ++docPrId, slot.label, cx, cy);
     if (docXml.includes(marker)) {
       const exactTagRegex = new RegExp(`<w:t(?:\\s[^>]*)?>${marker}<\\/w:t>`, 'g');
       docXml = docXml.replace(exactTagRegex, drawingXml);
@@ -554,9 +716,32 @@ async function injectPptxImages(zip, warrant) {
         if (!spXml.includes(marker)) return spXml;
         modified = true;
         const spPrMatch = spXml.match(/<p:spPr>[\s\S]*?<\/p:spPr>/);
-        const spPrXml = spPrMatch
+        let spPrXml = spPrMatch
           ? spPrMatch[0]
-          : '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3000000" cy="2000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>';
+          : '<p:spPr><a:xfrm><a:off x="98125" y="1061750"/><a:ext cx="1903500" cy="1218900"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>';
+
+        // Lock height to exact PPT frame height while preserving original aspect ratio and centering inside frame
+        const xfrmMatch = spPrXml.match(/<a:off x="(\d+)" y="(\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"\/>/);
+        const dims = getImageDimensions(parsed.buffer);
+        if (xfrmMatch && dims && dims.width > 0 && dims.height > 0) {
+          const boxX = Number(xfrmMatch[1]);
+          const boxY = Number(xfrmMatch[2]);
+          const boxCx = Number(xfrmMatch[3]);
+          const boxCy = Number(xfrmMatch[4]);
+          let newCy = boxCy;
+          let newCx = Math.round(newCy * (dims.width / dims.height));
+          if (newCx > boxCx) {
+            newCx = boxCx;
+            newCy = Math.round(newCx * (dims.height / dims.width));
+          }
+          const newX = boxX + Math.round((boxCx - newCx) / 2);
+          const newY = boxY + Math.round((boxCy - newCy) / 2);
+          spPrXml = spPrXml.replace(
+            xfrmMatch[0],
+            `<a:off x="${newX}" y="${newY}"/><a:ext cx="${newCx}" cy="${newCy}"/>`
+          );
+        }
+
         const picId = ++picIdCounter;
         return `<p:pic><p:nvPicPr><p:cNvPr id="${picId}" name="${escapeXml(slot.label)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>${spPrXml}</p:pic>`;
       });
@@ -603,6 +788,9 @@ export async function generateDocumentBuffer(type, warrant, personnel = [], allW
       if (!isNormalMode && type === 'arrest_record' && entryName === 'word/document.xml') {
         xml = cleanupArrestRecordDynamicBlocks(xml, map);
       }
+      if (type === 'consent' && entryName === 'word/document.xml') {
+        xml = expandConsentDeviceRows(xml, warrant);
+      }
       const updated = replacePlaceholdersInXml(xml, map, tagChar);
       zip.file(entryName, updated);
     }
@@ -619,9 +807,14 @@ export async function generateDocumentBuffer(type, warrant, personnel = [], allW
     compression: 'DEFLATE',
   });
 
+  const downloadFileName =
+    type === 'arrest_record' && !isNormalMode
+      ? 'บันทึกการจับกุม-ค้น-ยึด_Template.docx'
+      : fileName;
+
   return {
     buffer,
-    fileName,
+    fileName: downloadFileName,
     mimeType: isPpt
       ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
       : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

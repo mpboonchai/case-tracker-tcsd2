@@ -381,6 +381,8 @@ function toSheetRows(collection, items, personnel = []) {
         'คำให้การ': w.pleaType || '',
         'ชุดจับกุมหน่วยร่วม': w.jointArrestUnit || '',
         'รูปแบบการจับกุม': w.arrestMode || 'search_combined',
+        'รายการอุปกรณ์อิเล็กทรอนิกส์': w.electronicDevices || '',
+        'ข้อมูลขยายผล Social': Array.isArray(w.socialAccounts) && w.socialAccounts.length > 0 ? JSON.stringify(w.socialAccounts) : '',
       };
       const officerIds = Array.isArray(w.arrestingOfficers) ? w.arrestingOfficers : [];
       for (let i = 1; i <= 10; i++) {
@@ -579,6 +581,10 @@ function fromSheetWarrants(rows, personnel = [], existingWarrants = []) {
         pleaType: r['คำให้การ'] !== undefined ? r['คำให้การ'] : (existing?.pleaType || 'ปฏิเสธ'),
         jointArrestUnit: r['ชุดจับกุมหน่วยร่วม'] !== undefined ? r['ชุดจับกุมหน่วยร่วม'] : (existing?.jointArrestUnit || ''),
         arrestMode: r['รูปแบบการจับกุม'] !== undefined ? r['รูปแบบการจับกุม'] : (existing?.arrestMode || 'search_combined'),
+        electronicDevices: r['รายการอุปกรณ์อิเล็กทรอนิกส์'] !== undefined ? r['รายการอุปกรณ์อิเล็กทรอนิกส์'] : (existing?.electronicDevices || ''),
+        socialAccounts: r['ข้อมูลขยายผล Social'] !== undefined
+          ? parseSheetJsonArray(r['ข้อมูลขยายผล Social'], existing?.socialAccounts || [])
+          : (existing?.socialAccounts || []),
       };
     });
 }

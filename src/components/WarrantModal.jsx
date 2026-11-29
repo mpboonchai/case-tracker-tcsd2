@@ -10,6 +10,7 @@ import {
   Upload,
   ClipboardPaste,
   Trash2,
+  Plus,
   Image as ImageIcon
 } from 'lucide-react';
 import {
@@ -40,6 +41,7 @@ const EMPTY_WARRANT = {
   nationalId: '',
   role: '',
   notes: '',
+  socialAccounts: [],
   houseNo: '',
   moo: '',
   road: '',
@@ -78,30 +80,7 @@ export default function WarrantModal({
   const readImageFileAsDataUrl = (file) =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 1280;
-          let { width, height } = img;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.85));
-        };
-        img.onerror = () => resolve(ev.target.result);
-        img.src = ev.target.result;
-      };
+      reader.onload = () => resolve(reader.result);
       reader.onerror = reject;
       reader.readAsDataURL(file);
     });
@@ -176,7 +155,13 @@ export default function WarrantModal({
 
     setStep(1);
     if (editingWarrant) {
-      setFormData({ ...EMPTY_WARRANT, ...editingWarrant });
+      setFormData({
+        ...EMPTY_WARRANT,
+        ...editingWarrant,
+        socialAccounts: Array.isArray(editingWarrant.socialAccounts)
+          ? editingWarrant.socialAccounts
+          : []
+      });
       setLinksText(
         Array.isArray(editingWarrant.relatedLinks)
           ? editingWarrant.relatedLinks.join('\n')
@@ -601,6 +586,115 @@ export default function WarrantModal({
                 </div>
               </div>
 
+              {/* ข้อมูลขยายผล Social (เพิ่มได้มากกว่า 1 รายการ) */}
+              <div className="p-3 rounded-xl bg-cyan-950/20 border border-cyan-500/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-bold text-cyan-300">
+                    ข้อมูลขยายผล (Social ID / Type / Name / Phone / Link)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateField('socialAccounts', [
+                        ...(Array.isArray(formData.socialAccounts) ? formData.socialAccounts : []),
+                        { type: 'Facebook', socialId: '', name: '', phone: '', link: '' }
+                      ])
+                    }
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>เพิ่มรายการ Social</span>
+                  </button>
+                </div>
+
+                {Array.isArray(formData.socialAccounts) && formData.socialAccounts.length > 0 ? (
+                  <div className="space-y-2">
+                    {formData.socialAccounts.map((acc, idx) => {
+                      const updateSocialRow = (key, val) => {
+                        const next = formData.socialAccounts.map((row, i) =>
+                          i === idx ? { ...row, [key]: val } : row
+                        );
+                        updateField('socialAccounts', next);
+                      };
+                      const removeSocialRow = () => {
+                        const next = formData.socialAccounts.filter((_, i) => i !== idx);
+                        updateField('socialAccounts', next);
+                      };
+                      return (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-lg bg-[#070D1E] border border-slate-700/80 space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-cyan-400">
+                              รายการที่ {idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={removeSocialRow}
+                              className="p-1 rounded text-red-400 hover:bg-red-500/20 transition cursor-pointer"
+                              title="ลบรายการนี้"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                            <select
+                              value={acc.type || 'Facebook'}
+                              onChange={(e) => updateSocialRow('type', e.target.value)}
+                              className={inputClass}
+                            >
+                              <option value="Facebook">Facebook</option>
+                              <option value="LINE">LINE</option>
+                              <option value="TikTok">TikTok</option>
+                              <option value="Instagram">Instagram</option>
+                              <option value="Telegram">Telegram</option>
+                              <option value="X/Twitter">X / Twitter</option>
+                              <option value="YouTube">YouTube</option>
+                              <option value="เบอร์โทร">เบอร์โทร</option>
+                              <option value="เว็บไซต์">เว็บไซต์</option>
+                              <option value="อื่นๆ">อื่นๆ</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={acc.socialId || ''}
+                              onChange={(e) => updateSocialRow('socialId', e.target.value)}
+                              placeholder="Social ID / UID"
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={acc.name || ''}
+                              onChange={(e) => updateSocialRow('name', e.target.value)}
+                              placeholder="ชื่อบัญชี (Name)"
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={acc.phone || ''}
+                              onChange={(e) => updateSocialRow('phone', e.target.value)}
+                              placeholder="เบอร์โทร (Phone)"
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={acc.link || ''}
+                              onChange={(e) => updateSocialRow('link', e.target.value)}
+                              placeholder="ลิงก์ (https://...)"
+                              className={inputClass}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">
+                    ยังไม่มีข้อมูลขยายผล Social — กด "+ เพิ่มรายการ Social" เพื่อเพิ่มบัญชี Facebook / LINE / TikTok / เบอร์โทร / ลิงก์ (ค้นหาได้จากหน้าหลัก)
+                  </div>
+                )}
+              </div>
+
               <div className="p-3 rounded-xl bg-[#070D1E]/70 border border-blue-900/50 space-y-3">
                 <div className="text-[11px] font-bold text-amber-400">ที่อยู่ตามทะเบียนราษฎร์</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -632,20 +726,26 @@ export default function WarrantModal({
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>ตำบล / แขวง</label>
+                    <label className={labelClass}>
+                      {/กรุงเทพ|กทม/i.test(formData.province || '') ? 'แขวง' : 'ตำบล (ต.)'}
+                    </label>
                     <input
                       type="text"
                       value={formData.subdistrict}
                       onChange={(e) => updateField('subdistrict', e.target.value)}
+                      placeholder={/กรุงเทพ|กทม/i.test(formData.province || '') ? 'เช่น จอมพล' : 'เช่น บ้านเลือก'}
                       className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>อำเภอ / เขต</label>
+                    <label className={labelClass}>
+                      {/กรุงเทพ|กทม/i.test(formData.province || '') ? 'เขต' : 'อำเภอ (อ.)'}
+                    </label>
                     <input
                       type="text"
                       value={formData.district}
                       onChange={(e) => updateField('district', e.target.value)}
+                      placeholder={/กรุงเทพ|กทม/i.test(formData.province || '') ? 'เช่น จตุจักร' : 'เช่น โพธาราม'}
                       className={inputClass}
                     />
                   </div>

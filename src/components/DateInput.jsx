@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Calendar } from 'lucide-react';
 
 /**
- * Convert any date string (ISO YYYY-MM-DD or DD/MM/YYYY) to DD/MM/YYYY
+ * Convert any date string (ISO YYYY-MM-DD or DD/MM/YYYY) to DD/MM/YYYY in Buddhist Era (พ.ศ.)
  */
 export const toDMY = (val) => {
   if (!val) return '';
@@ -13,23 +13,25 @@ export const toDMY = (val) => {
   if (slashMatch) {
     const dd = slashMatch[1].padStart(2, '0');
     const mm = slashMatch[2].padStart(2, '0');
-    const yyyy = slashMatch[3];
-    return `${dd}/${mm}/${yyyy}`;
+    const rawYear = Number(slashMatch[3]);
+    const beYear = rawYear > 0 && rawYear < 2400 ? rawYear + 543 : rawYear;
+    return `${dd}/${mm}/${beYear}`;
   }
 
   const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (isoMatch) {
-    const yyyy = isoMatch[1];
+    const rawYear = Number(isoMatch[1]);
+    const beYear = rawYear > 0 && rawYear < 2400 ? rawYear + 543 : rawYear;
     const mm = isoMatch[2].padStart(2, '0');
     const dd = isoMatch[3].padStart(2, '0');
-    return `${dd}/${mm}/${yyyy}`;
+    return `${dd}/${mm}/${beYear}`;
   }
 
   return s;
 };
 
 /**
- * Convert any date string (DD/MM/YYYY or YYYY-MM-DD) to ISO YYYY-MM-DD for native picker
+ * Convert any date string (DD/MM/YYYY พ.ศ./ค.ศ. or YYYY-MM-DD) to ISO YYYY-MM-DD (ค.ศ.) for native picker
  */
 export const toYMD = (val) => {
   if (!val) return '';
@@ -40,16 +42,18 @@ export const toYMD = (val) => {
   if (slashMatch) {
     const dd = slashMatch[1].padStart(2, '0');
     const mm = slashMatch[2].padStart(2, '0');
-    const yyyy = slashMatch[3];
-    return `${yyyy}-${mm}-${dd}`;
+    const rawYear = Number(slashMatch[3]);
+    const ceYear = rawYear >= 2400 ? rawYear - 543 : rawYear;
+    return `${ceYear}-${mm}-${dd}`;
   }
 
   const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (isoMatch) {
-    const yyyy = isoMatch[1];
+    const rawYear = Number(isoMatch[1]);
+    const ceYear = rawYear >= 2400 ? rawYear - 543 : rawYear;
     const mm = isoMatch[2].padStart(2, '0');
     const dd = isoMatch[3].padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+    return `${ceYear}-${mm}-${dd}`;
   }
 
   return '';
@@ -59,14 +63,14 @@ export const getTodayDMY = () => {
   const d = new Date();
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
+  const yyyy = d.getFullYear() + 543;
   return `${dd}/${mm}/${yyyy}`;
 };
 
 export default function DateInput({
   value = '',
   onChange,
-  placeholder = 'วว/ดด/ปปปป (dd/mm/yyyy)',
+  placeholder = 'วว/ดด/ปปปป (พ.ศ.)',
   className = '',
   name,
   required = false,

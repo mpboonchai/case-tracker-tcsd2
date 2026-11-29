@@ -75,7 +75,7 @@ export default function ArrestsView({
       const y = extractYear(d);
       if (y) years.add(y);
     });
-    if (years.size === 0) years.add(String(new Date().getFullYear()));
+    if (years.size === 0) years.add(String(new Date().getFullYear() + 543));
     return Array.from(years).sort((a, b) => b.localeCompare(a));
   }, [warrants]);
 
@@ -122,6 +122,16 @@ export default function ArrestsView({
       const q = searchQuery.toLowerCase().trim();
       const fullName = `${w.prefix || ''}${w.firstName || ''} ${w.lastName || ''}`.toLowerCase();
       const plainName = `${w.firstName || ''} ${w.lastName || ''}`.toLowerCase();
+      const socialMatch =
+        Array.isArray(w.socialAccounts) &&
+        w.socialAccounts.some(
+          (s) =>
+            (s.type || '').toLowerCase().includes(q) ||
+            (s.socialId || '').toLowerCase().includes(q) ||
+            (s.name || '').toLowerCase().includes(q) ||
+            (s.phone || '').toLowerCase().includes(q) ||
+            (s.link || '').toLowerCase().includes(q)
+        );
       const match =
         fullName.includes(q) ||
         plainName.includes(q) ||
@@ -133,7 +143,8 @@ export default function ArrestsView({
         (w.charge || '').toLowerCase().includes(q) ||
         (w.role || '').toLowerCase().includes(q) ||
         (w.arrestLocation || '').toLowerCase().includes(q) ||
-        (w.notes || '').toLowerCase().includes(q);
+        (w.notes || '').toLowerCase().includes(q) ||
+        socialMatch;
       if (!match) return false;
     }
 
@@ -853,6 +864,52 @@ export default function ArrestsView({
                 </div>
               )}
 
+              {/* Social Accounts (ข้อมูลขยายผล Social) */}
+              {Array.isArray(detailWarrant.socialAccounts) && detailWarrant.socialAccounts.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-cyan-950/20 border border-cyan-500/30 space-y-2">
+                  <div className="text-[11px] font-bold text-cyan-300">
+                    ข้อมูลขยายผล Social ({detailWarrant.socialAccounts.length} รายการ)
+                  </div>
+                  <div className="space-y-1.5">
+                    {detailWarrant.socialAccounts.map((acc, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2 rounded-lg bg-[#070D1E]/90 border border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+                      >
+                        <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/30 text-cyan-200 font-bold text-[10px]">
+                          {acc.type || 'Social'}
+                        </span>
+                        {acc.socialId && (
+                          <span className="text-slate-200">
+                            <span className="text-slate-400">ID:</span> <span className="font-mono">{acc.socialId}</span>
+                          </span>
+                        )}
+                        {acc.name && (
+                          <span className="text-slate-200">
+                            <span className="text-slate-400">ชื่อ:</span> {acc.name}
+                          </span>
+                        )}
+                        {acc.phone && (
+                          <span className="text-slate-200">
+                            <span className="text-slate-400">โทร:</span> <span className="font-mono">{acc.phone}</span>
+                          </span>
+                        )}
+                        {acc.link && (
+                          <a
+                            href={/^https?:\/\//i.test(acc.link) ? acc.link : `https://${acc.link}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-cyan-400 hover:text-cyan-300 underline truncate max-w-[260px]"
+                          >
+                            {acc.link}
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Uploaded Photos Preview (if any) */}
               {(detailWarrant.personPhotoUrl ||
                 detailWarrant.houseRegUrl ||
@@ -1013,7 +1070,22 @@ export default function ArrestsView({
                     <span>
                       {downloadingDoc === `${detailWarrant.id}:arrest_record`
                         ? 'กำลังสร้าง...'
-                        : 'บันทึกการจับกุม (.docx)'}
+                        : detailWarrant.arrestMode === 'normal'
+                          ? 'บันทึกการจับกุม (.docx)'
+                          : 'บันทึกจับกุม-ค้น-ยึด (.docx)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!downloadingDoc}
+                    onClick={() => handleDownloadDoc('consent', detailWarrant)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 font-semibold transition disabled:opacity-50"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>
+                      {downloadingDoc === `${detailWarrant.id}:consent`
+                        ? 'กำลังสร้าง...'
+                        : 'บันทึกยินยอม ม.80 (.docx)'}
                     </span>
                   </button>
                   <button

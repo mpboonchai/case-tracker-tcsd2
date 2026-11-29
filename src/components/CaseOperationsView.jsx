@@ -186,13 +186,24 @@ export default function CaseOperationsView({
       const matchesSuspect = Array.isArray(op.warrants) && op.warrants.some((w) => {
         const fullName = `${w.prefix || ''}${w.firstName || ''} ${w.lastName || ''}`.toLowerCase();
         const plainName = `${w.firstName || ''} ${w.lastName || ''}`.toLowerCase();
+        const socialHit =
+          Array.isArray(w.socialAccounts) &&
+          w.socialAccounts.some(
+            (s) =>
+              (s.type || '').toLowerCase().includes(q) ||
+              (s.socialId || '').toLowerCase().includes(q) ||
+              (s.name || '').toLowerCase().includes(q) ||
+              (s.phone || '').toLowerCase().includes(q) ||
+              (s.link || '').toLowerCase().includes(q)
+          );
         return (
           fullName.includes(q) ||
           plainName.includes(q) ||
           (w.suspectName || '').toLowerCase().includes(q) ||
           (w.nationalId || '').toLowerCase().includes(q) ||
           (w.warrantNumber || '').toLowerCase().includes(q) ||
-          (w.role || '').toLowerCase().includes(q)
+          (w.role || '').toLowerCase().includes(q) ||
+          socialHit
         );
       });
       const matchesSearch =
@@ -972,16 +983,16 @@ export default function CaseOperationsView({
 
       {/* MODAL 1: CASE DETAIL & LINKED SUSPECTS MODAL */}
       {activeDetailOp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#0B1328] border border-[#243B6B] rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-[#0B1328] border border-[#243B6B] rounded-2xl max-w-6xl w-[95vw] max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
-            <div className="p-5 bg-gradient-to-r from-[#101D3D] to-[#0B1328] border-b border-[#1E2E54] flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#101D3D] to-[#0B1328] border-b border-[#1E2E54] flex flex-wrap items-start justify-between gap-3 shrink-0">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700 shrink-0">
                     {activeDetailOp.caseCode}
                   </span>
-                  <h3 className="text-xl font-extrabold text-white">
+                  <h3 className="text-lg sm:text-xl font-extrabold text-white truncate">
                     เคส {activeDetailOp.caseName}
                   </h3>
                   <select
@@ -989,7 +1000,7 @@ export default function CaseOperationsView({
                     onChange={(e) =>
                       handleQuickStatusChange(activeDetailOp, e.target.value)
                     }
-                    className={`text-xs font-bold px-3 py-1 rounded-full border cursor-pointer ${
+                    className={`text-xs font-bold px-3 py-1 rounded-full border cursor-pointer shrink-0 ${
                       (
                         STATUS_CONFIG[activeDetailOp.status] ||
                         STATUS_CONFIG['กำลังสืบสวน']
@@ -1003,7 +1014,7 @@ export default function CaseOperationsView({
                     ))}
                   </select>
                 </div>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-slate-400 mt-1.5">
                   หัวหน้าชุดรับผิดชอบ: <strong className="text-slate-200">{activeDetailOp.leadOfficerName}</strong>
                   {activeDetailOp.startDate && (
                     <> • วันที่เปิดเคส: {formatThaiDate(activeDetailOp.startDate)}</>
@@ -1011,19 +1022,19 @@ export default function CaseOperationsView({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={() => {
                     handleOpenEdit(activeDetailOp);
                   }}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>แก้ไขเคส</span>
                 </button>
                 <button
                   onClick={() => setSelectedDetailOp(null)}
-                  className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition"
+                  className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1031,25 +1042,25 @@ export default function CaseOperationsView({
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-5">
+            <div className="p-5 overflow-y-auto space-y-5 flex-1">
               {/* Case Details & Additional Notes */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl bg-[#091022] border border-slate-800">
                   <div className="text-xs font-bold text-indigo-300 flex items-center gap-1.5 mb-2">
-                    <FileText className="w-4 h-4" />
+                    <FileText className="w-4 h-4 shrink-0" />
                     <span>รายละเอียดเคส / พฤติการณ์คดี</span>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-200 whitespace-pre-line leading-relaxed">
+                  <p className="text-xs sm:text-sm text-slate-200 whitespace-pre-line leading-relaxed break-words">
                     {activeDetailOp.details || 'ยังไม่มีรายละเอียดเคส'}
                   </p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-purple-950/20 border border-purple-500/30">
                   <div className="text-xs font-bold text-purple-300 flex items-center gap-1.5 mb-2">
-                    <Sparkles className="w-4 h-4" />
+                    <Sparkles className="w-4 h-4 shrink-0" />
                     <span>รายละเอียดเพิ่มเติม / การสืบสวนขยายผล</span>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-200 whitespace-pre-line leading-relaxed">
+                  <p className="text-xs sm:text-sm text-slate-200 whitespace-pre-line leading-relaxed break-words">
                     {activeDetailOp.additionalNotes ||
                       'ยังไม่มีบันทึกการขยายผลเพิ่มเติม (คลิกปุ่ม "แก้ไขเคส" เพื่อบันทึกความคืบหน้าหรือการขยายผลได้ตลอดเวลา)'}
                   </p>
@@ -1057,7 +1068,7 @@ export default function CaseOperationsView({
               </div>
 
               {/* Suspect Statistics Bar inside Modal */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-xl bg-[#091022] border border-slate-800 text-center">
                   <div className="text-xs text-slate-400">ผู้ต้องหาในเคสนี้ทั้งหมด</div>
                   <div className="text-2xl font-extrabold text-white mt-0.5">
@@ -1082,7 +1093,7 @@ export default function CaseOperationsView({
               <div className="bg-[#091022] border border-slate-800 rounded-xl overflow-hidden">
                 <div className="p-3.5 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-                    <Users className="w-4 h-4 text-cyan-400" />
+                    <Users className="w-4 h-4 text-cyan-400 shrink-0" />
                     <span>
                       รายชื่อผู้ต้องหาและหมายจับในเคส "{activeDetailOp.caseName}" (
                       {activeDetailOp.warrants.length} ราย)
@@ -1096,7 +1107,7 @@ export default function CaseOperationsView({
                         setSelectedDetailOp(null);
                         onJumpToArrestsCase(targetCase);
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition cursor-pointer shrink-0"
                     >
                       <span>เปิดจัดการในหน้าการจับกุม (กรองเคสนี้)</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1105,29 +1116,37 @@ export default function CaseOperationsView({
                 </div>
 
                 {activeDetailOp.warrants.length > 0 ? (
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-slate-400 bg-slate-900/50">
-                          <th className="p-2.5">ลำดับ</th>
-                          <th className="p-2.5">ชื่อ-นามสกุลผู้ต้องหา</th>
-                          <th className="p-2.5">ตำแหน่ง/หน้าที่</th>
-                          <th className="p-2.5">เลขบัตรประชาชน</th>
-                          <th className="p-2.5">หมายจับ / ศาล</th>
-                          <th className="p-2.5">สถานะจับกุม</th>
-                          <th className="p-2.5">วันที่จับกุม / สถานที่</th>
+                  <div className="overflow-x-auto max-h-[45vh] overflow-y-auto">
+                    <table className="w-full min-w-[780px] text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10">
+                        <tr className="border-b border-slate-800 text-slate-400 bg-slate-900">
+                          <th className="py-2.5 px-3 w-12 text-center whitespace-nowrap">ลำดับ</th>
+                          <th className="py-2.5 px-3 min-w-[170px]">ชื่อ-นามสกุลผู้ต้องหา</th>
+                          <th className="py-2.5 px-3 min-w-[120px]">ตำแหน่ง/หน้าที่</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">เลขบัตรประชาชน</th>
+                          <th className="py-2.5 px-3 min-w-[140px]">หมายจับ / ศาล</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap text-center">สถานะจับกุม</th>
+                          <th className="py-2.5 px-3 min-w-[170px]">วันที่จับกุม / สถานที่</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60">
                         {activeDetailOp.warrants.map((w, idx) => {
                           const isArrested = w.status === 'จับกุมแล้ว';
+                          const socialCount = Array.isArray(w.socialAccounts) ? w.socialAccounts.length : 0;
                           return (
-                            <tr key={w.id || idx} className="hover:bg-slate-800/40">
-                              <td className="p-2.5 text-slate-400">{idx + 1}</td>
-                              <td className="p-2.5 font-bold text-white">
-                                {w.suspectName || `${w.prefix || ''}${w.firstName || ''} ${w.lastName || ''}`.trim() || '-'}
+                            <tr key={w.id || idx} className="hover:bg-slate-800/40 align-top">
+                              <td className="py-2.5 px-3 text-slate-400 text-center whitespace-nowrap">{idx + 1}</td>
+                              <td className="py-2.5 px-3 font-bold text-white">
+                                <div>
+                                  {w.suspectName || `${w.prefix || ''}${w.firstName || ''} ${w.lastName || ''}`.trim() || '-'}
+                                </div>
+                                {socialCount > 0 && (
+                                  <div className="text-[10px] font-normal text-cyan-300 mt-0.5">
+                                    Social ขยายผล: {socialCount} รายการ
+                                  </div>
+                                )}
                               </td>
-                              <td className="p-2.5">
+                              <td className="py-2.5 px-3">
                                 {w.role ? (
                                   <span className="inline-block px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-200 text-[11px]">
                                     {w.role}
@@ -1136,18 +1155,18 @@ export default function CaseOperationsView({
                                   <span className="text-slate-500">-</span>
                                 )}
                               </td>
-                              <td className="p-2.5 font-mono text-slate-300">
+                              <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
                                 {w.nationalId || '-'}
                               </td>
-                              <td className="p-2.5 text-slate-300">
-                                <div>ที่ {w.warrantNumber || '-'}</div>
+                              <td className="py-2.5 px-3 text-slate-300">
+                                <div className="whitespace-nowrap">ที่ {w.warrantNumber || '-'}</div>
                                 <div className="text-[11px] text-slate-500">
                                   {w.court || ''}
                                 </div>
                               </td>
-                              <td className="p-2.5">
+                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                     isArrested
                                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                                       : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
@@ -1156,18 +1175,18 @@ export default function CaseOperationsView({
                                   {w.status || 'ยังไม่จับกุม'}
                                 </span>
                               </td>
-                              <td className="p-2.5 text-slate-300 text-[11px]">
+                              <td className="py-2.5 px-3 text-slate-300 text-[11px]">
                                 {isArrested ? (
                                   <div>
-                                    <div className="text-emerald-300 font-semibold">
+                                    <div className="text-emerald-300 font-semibold whitespace-nowrap">
                                       {formatThaiDate(w.arrestDate)}
                                     </div>
-                                    <div className="text-slate-400 truncate max-w-[180px]">
+                                    <div className="text-slate-400 line-clamp-2 max-w-[220px]">
                                       {w.arrestLocation || ''}
                                     </div>
                                   </div>
                                 ) : (
-                                  <span className="text-slate-500">อยู่ระหว่างติดตามตัว</span>
+                                  <span className="text-slate-500 whitespace-nowrap">อยู่ระหว่างติดตามตัว</span>
                                 )}
                               </td>
                             </tr>
@@ -1192,9 +1211,9 @@ export default function CaseOperationsView({
 
       {/* MODAL 2: CREATE / EDIT CASE OPERATION MODAL */}
       {isFormModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#0B1328] border border-[#243B6B] rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-[#101D3D] to-[#0B1328] border-b border-[#1E2E54] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-[#0B1328] border border-[#243B6B] rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-5 bg-gradient-to-r from-[#101D3D] to-[#0B1328] border-b border-[#1E2E54] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <FolderKanban className="w-5 h-5 text-indigo-400" />
                 <h3 className="text-lg font-bold text-white">
@@ -1203,13 +1222,13 @@ export default function CaseOperationsView({
               </div>
               <button
                 onClick={() => setIsFormModalOpen(false)}
-                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleFormSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-300 mb-1">

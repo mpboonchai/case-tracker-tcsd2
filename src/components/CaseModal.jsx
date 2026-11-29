@@ -111,7 +111,7 @@ export default function CaseModal({
       d.setDate(d.getDate() + 7);
       const dd = String(d.getDate()).padStart(2, '0');
       const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const yyyy = d.getFullYear();
+      const yyyy = d.getFullYear() + 543;
       setDeadline(`${dd}/${mm}/${yyyy}`);
       
       setPriority('normal');
@@ -147,7 +147,7 @@ export default function CaseModal({
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
+    const yyyy = now.getFullYear() + 543;
     const timeStr = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
     const timestampStr = `${dd}/${mm}/${yyyy} ${timeStr} น.`;
     
@@ -217,7 +217,7 @@ export default function CaseModal({
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
+    const yyyy = now.getFullYear() + 543;
     const timeStr = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
     const timestampStr = `${dd}/${mm}/${yyyy} ${timeStr} น.`;
     

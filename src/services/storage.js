@@ -177,17 +177,21 @@ export const parseDateString = (dateStr) => {
   const s = String(dateStr).trim();
   if (!s || s === '-') return null;
 
-  // DD/MM/YYYY or D/M/YYYY
+  // DD/MM/YYYY or D/M/YYYY (supports both พ.ศ. >= 2400 and ค.ศ.)
   const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
-    const d = new Date(Number(slashMatch[3]), Number(slashMatch[2]) - 1, Number(slashMatch[1]));
+    const rawYear = Number(slashMatch[3]);
+    const ceYear = rawYear >= 2400 ? rawYear - 543 : rawYear;
+    const d = new Date(ceYear, Number(slashMatch[2]) - 1, Number(slashMatch[1]));
     return isNaN(d.getTime()) ? null : d;
   }
 
-  // YYYY-MM-DD
+  // YYYY-MM-DD (supports both พ.ศ. >= 2400 and ค.ศ.)
   const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
-    const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    const rawYear = Number(isoMatch[1]);
+    const ceYear = rawYear >= 2400 ? rawYear - 543 : rawYear;
+    const d = new Date(ceYear, Number(isoMatch[2]) - 1, Number(isoMatch[3]));
     return isNaN(d.getTime()) ? null : d;
   }
 
@@ -240,25 +244,28 @@ export const getDeadlineStatus = (deadlineStr) => {
   }
 };
 
-// Format date to dd/mm/yyyy format
+// Format date to dd/mm/yyyy in Buddhist Era (พ.ศ.)
 export const formatThaiDate = (dateStr) => {
   if (!dateStr) return '-';
   const s = String(dateStr).trim();
   if (!s || s === '-') return '-';
+
+  const toBE = (y) => (y > 0 && y < 2400 ? y + 543 : y);
 
   // DD/MM/YYYY or D/M/YYYY
   const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
     const dd = slashMatch[1].padStart(2, '0');
     const mm = slashMatch[2].padStart(2, '0');
-    const yyyy = slashMatch[3];
+    const yyyy = toBE(Number(slashMatch[3]));
     return `${dd}/${mm}/${yyyy}`;
   }
 
   // YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss
   const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
-    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+    const yyyy = toBE(Number(isoMatch[1]));
+    return `${isoMatch[3]}/${isoMatch[2]}/${yyyy}`;
   }
 
   try {
@@ -266,7 +273,7 @@ export const formatThaiDate = (dateStr) => {
     if (isNaN(d.getTime())) return dateStr;
     const dd = String(d.getDate()).padStart(2, '0');
     const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
+    const yyyy = toBE(d.getFullYear());
     return `${dd}/${mm}/${yyyy}`;
   } catch {
     return dateStr;
@@ -300,10 +307,11 @@ export const formatThaiDateFull = (dateStr) => {
 export const extractYear = (dateStr) => {
   if (!dateStr) return '';
   const s = String(dateStr).trim();
+  const toBE = (y) => (y > 0 && y < 2400 ? String(y + 543) : String(y));
   const dmyMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (dmyMatch) return dmyMatch[3];
+  if (dmyMatch) return toBE(Number(dmyMatch[3]));
   const isoMatch = s.match(/^(\d{4})/);
-  if (isoMatch) return isoMatch[1];
+  if (isoMatch) return toBE(Number(isoMatch[1]));
   return '';
 };
 
@@ -541,14 +549,26 @@ export const findGroupArrestees = (warrant, allWarrants = []) => {
   return [warrant, ...matched];
 };
 
-const formatSuspectAddr = (w) =>
+export const formatThaiArea = (sub, dist, prov) => {
+  const cleanSub = String(sub || '').replace(/^(ต\.\/แขวง|ตำบล|ต\.|แขวง)\s*/g, '').trim();
+  const cleanDist = String(dist || '').replace(/^(อ\.\/เขต|อำเภอ|อ\.|เขต)\s*/g, '').trim();
+  const cleanProv = String(prov || '').replace(/^(จ\.|จังหวัด)\s*/g, '').trim();
+  const isBkk = /กรุงเทพ|กทม/i.test(cleanProv);
+  return [
+    cleanSub ? `${isBkk ? 'แขวง' : 'ต.'}${cleanSub}` : '',
+    cleanDist ? `${isBkk ? 'เขต' : 'อ.'}${cleanDist}` : '',
+    cleanProv ? (isBkk ? 'กรุงเทพมหานคร' : `จ.${cleanProv}`) : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+};
+
+export const formatSuspectAddr = (w) =>
   [
     w.houseNo,
-    w.moo ? `ม.${w.moo}` : '',
+    w.moo ? `หมู่ ${w.moo}` : '',
     w.road ? `ถ.${w.road}` : '',
-    w.subdistrict ? `ต./แขวง ${w.subdistrict}` : '',
-    w.district ? `อ./เขต ${w.district}` : '',
-    w.province ? `จ.${w.province}` : '',
+    formatThaiArea(w.subdistrict, w.district, w.province),
   ]
     .filter(Boolean)
     .join(' ');
@@ -569,9 +589,7 @@ export const generateLineReportText = (warrant, personnel = [], allWarrants = []
 
   const arrestArea = [
     warrant.arrestLocation,
-    warrant.arrestSubdistrict ? `ต./แขวง ${warrant.arrestSubdistrict}` : '',
-    warrant.arrestDistrict ? `อ./เขต ${warrant.arrestDistrict}` : '',
-    warrant.arrestProvince ? `จ.${warrant.arrestProvince}` : '',
+    formatThaiArea(warrant.arrestSubdistrict, warrant.arrestDistrict, warrant.arrestProvince),
   ].filter(Boolean).join(' ');
 
   const officerList = (warrant.arrestingOfficers || [])

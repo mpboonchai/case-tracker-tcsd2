@@ -32,33 +32,11 @@ const REPORT_PHOTO_SLOTS = [
   { key: 'photoReport3', label: 'ภาพรายงาน 3 (PPT)' },
 ];
 
-function compressImageFile(file, maxSize = 1200, quality = 0.85) {
+function compressImageFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('อ่านไฟล์รูปภาพไม่สำเร็จ'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('ไฟล์ไม่ใช่รูปภาพที่รองรับ'));
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxSize || height > maxSize) {
-          if (width >= height) {
-            height = Math.round((height * maxSize) / width);
-            width = maxSize;
-          } else {
-            width = Math.round((width * maxSize) / height);
-            height = maxSize;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = reader.result;
-    };
+    reader.onload = () => resolve(reader.result);
     reader.readAsDataURL(file);
   });
 }
@@ -142,6 +120,7 @@ export default function ArrestRecordModal({
     seizedAmloCount: '',
     searchEndTime: '',
     seizedItemsSummary: '-',
+    electronicDevices: '',
     pleaType: 'ปฏิเสธ',
     jointArrestUnit: '',
     handoverOfficer: '',
@@ -208,6 +187,7 @@ export default function ArrestRecordModal({
       seizedAmloCount: warrant.seizedAmloCount !== undefined ? String(warrant.seizedAmloCount) : '',
       searchEndTime: warrant.searchEndTime || '',
       seizedItemsSummary: warrant.seizedItemsSummary || '-',
+      electronicDevices: warrant.electronicDevices || '',
       pleaType: warrant.pleaType || 'ปฏิเสธ',
       jointArrestUnit: warrant.jointArrestUnit || '',
       handoverOfficer: warrant.handoverOfficer || '',
@@ -829,6 +809,23 @@ export default function ArrestRecordModal({
             </div>
           </div>
           )}
+
+          {/* 2c. Electronic Devices for Section 80 PDPA Consent Form */}
+          <div className="p-3.5 rounded-xl bg-cyan-950/20 border border-cyan-500/30 space-y-2">
+            <div className="text-xs font-bold text-cyan-300">
+              รายการอุปกรณ์อิเล็กทรอนิกส์ (สำหรับ บันทึกยืนยันความเป็นเจ้าของและยินยอม ม.80 พ.ร.บ.คุ้มครองข้อมูลฯ)
+            </div>
+            <textarea
+              rows={3}
+              value={formData.electronicDevices || ''}
+              onChange={(e) => updateField('electronicDevices', e.target.value)}
+              placeholder={"ใส่ 1 บรรทัดต่อ 1 เครื่อง เช่น\nโทรศัพท์มือถือ ยี่ห้อ Apple รุ่น iPhone 14 Pro Max สีดำ IMEI1: ... ใช้กับเบอร์ 09x-xxx-xxxx รหัสผ่าน 123456\nคอมพิวเตอร์ ตัวเครื่องสีดำ ไม่มีรหัสผ่าน"}
+              className={inputClass}
+            />
+            <div className="text-[11px] text-slate-400">
+              ระบบจะนับจำนวนเครื่องและสร้างแถวลำดับ 1), 2), 3)... ในไฟล์ บันทึกยืนยันความเป็นเจ้าของและยินยอม (.docx) ให้อัตโนมัติ
+            </div>
+          </div>
 
           {/* 3 & 4. Relative (for single suspect) & Handover */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -342,7 +342,9 @@ function writeObjectsToTab(ss, tabName, rows) {
       'สิ่งของตรวจยึด',
       'คำให้การ',
       'ชุดจับกุมหน่วยร่วม',
-      'รูปแบบการจับกุม'
+      'รูปแบบการจับกุม',
+      'รายการอุปกรณ์อิเล็กทรอนิกส์',
+      'ข้อมูลขยายผล Social'
     ];
     for (var nc = 0; nc < neededWarrantCols.length; nc++) {
       var colTitle = neededWarrantCols[nc];

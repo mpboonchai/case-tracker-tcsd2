@@ -43,20 +43,22 @@ export function formatCleanNotes(rawNotes) {
   return trimmed;
 }
 
-// Format date string into DD/MM/YYYY like 23/09/2026 in the screenshot
+// Format date string into DD/MM/YYYY in Buddhist Era (พ.ศ.)
 export function formatSheetDate(dateStr) {
   if (!dateStr) return '-';
   const s = String(dateStr).trim();
+  const toBE = (y) => (y > 0 && y < 2400 ? y + 543 : y);
   const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slashMatch) {
     const dd = slashMatch[1].padStart(2, '0');
     const mm = slashMatch[2].padStart(2, '0');
-    const yyyy = slashMatch[3];
+    const yyyy = toBE(Number(slashMatch[3]));
     return `${dd}/${mm}/${yyyy}`;
   }
   const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
-    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+    const yyyy = toBE(Number(isoMatch[1]));
+    return `${isoMatch[3]}/${isoMatch[2]}/${yyyy}`;
   }
   return s;
 }
@@ -132,7 +134,7 @@ export default function TodoSheetTable({
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
+    const yyyy = now.getFullYear() + 543;
     return `${dd}/${mm}/${yyyy}`;
   };
 

@@ -57,20 +57,21 @@
 ### `งานในความรับผิดชอบ` (`cases` — Columns A–V, 22 cols)
 `ID`, `ชื่อเคส`, `รายละเอียด`, `ประเภทคดี`, `วันที่รับมา`, `สิ่งที่ดำเนินการ`, `ผู้รับผิดชอบ`, `สถานะ`, `ไฟล์ที่เกี่ยวข้อง`, `ลิงก์ที่เกี่ยวข้อง`, `Folder ID`, `เลขหนังสือ`, `ปลายทาง`, `ช่องทาง`, `ผล`, `ขอแล้ว`, `ได้รับแล้ว`, `ดูไฟล์แล้ว`, `กำหนดส่ง`, `ความสำคัญ`, `ผู้ร่วมรับผิดชอบ`, `หัวข้องาน`
 
-### `การจับกุม` (`warrants` — Columns A–DV, 126 cols)
-Includes warrant info, suspect demographics, Drive `Folder_ID`, photos, 10 arresting officers, `notifierId`, `recorderId`, `controllerId` (`ผู้ควบคุม` — used in ม.23), `ไฟล์บันทึกจับกุม`, `ไฟล์การซักถาม`, `บทบาท/หน้าที่`, `หมายเหตุ`, search warrant & seizure fields (`DJ:DU`), and `รูปแบบการจับกุม` (`DV`).
+### `การจับกุม` (`warrants` — Columns A–DX, 128 cols)
+Includes warrant info, suspect demographics, Drive `Folder_ID`, photos, 10 arresting officers, `notifierId`, `recorderId`, `controllerId` (`ผู้ควบคุม` — used in ม.23), `ไฟล์บันทึกจับกุม`, `ไฟล์การซักถาม`, `บทบาท/หน้าที่`, `หมายเหตุ`, search warrant & seizure fields (`DJ:DU`), `รูปแบบการจับกุม` (`DV`), `รายการอุปกรณ์อิเล็กทรอนิกส์` (`DW`), and `ข้อมูลขยายผล Social` (`DX`, JSON array of `{type, socialId, name, phone, link}`).
 
 ---
 
 ## 4. Template Files
 - **Combined Arrest + Search (`arrestMode === 'search_combined'`):** `template file/defult template/`
-  - `บันทึกการจับกุม_Template.docx`
-  - `ม.22 วรรคสอง_Template.docx`
+  - `บันทึกการจับกุม_Template.docx` (downloads as `บันทึกการจับกุม-ค้น-ยึด_<name>_<warrant>.docx`; arrest photo height locked to 9.50 cm)
+  - `บันทึกยืนยันความเป็นเจ้าของและยินยอม_Template.docx` (PDPA ม.80 consent form with dynamic device rows)
+  - `ม.22 วรรคสอง_Template.docx` (arrest photo height locked to 11.43 cm, 4-grid mugshots locked to 8.89 cm)
   - `ม.23_Template.docx` (uses `ผู้ควบคุม`, NOT `ผู้บันทึก`)
-  - `รายงานการจับกุม_Template.pptx`
+  - `รายงานการจับกุม_Template.pptx` (3 left photos height-locked to 3.39 cm, aspect-ratio preserved & centered)
   - `รายงานไลน์.txt`
 - **Normal Arrest (`arrestMode === 'normal'`):** `template file/classic template/`
-  - Original pre-combined templates (`บันทึกการจับกุม_Template.docx`, `ม.22 วรรคสอง_Template.docx`, `ม.23_Template.docx`, `รายงานการจับกุม_Template.pptx`, `รายงานไลน์.txt`).
+  - Original pre-combined templates (`บันทึกการจับกุม_Template.docx`, `บันทึกยืนยันความเป็นเจ้าของและยินยอม_Template.docx`, `ม.22 วรรคสอง_Template.docx`, `ม.23_Template.docx`, `รายงานการจับกุม_Template.pptx`, `รายงานไลน์.txt`).
 
 ---
 
@@ -84,6 +85,13 @@ Includes warrant info, suspect demographics, Drive `Folder_ID`, photos, 10 arres
 ---
 
 ## 6. Recent Changelog
+- **2026-11-30:**
+  - Switched all UI date displays & inputs (`DateInput.jsx`, `storage.js`, `TodoSheetTable.jsx`, `CaseModal.jsx`, `ArrestsView.jsx`) to Buddhist Era (**พ.ศ.**), while keeping native picker & date math compatible with both พ.ศ. and ค.ศ.
+  - Cleaned Thai addresses across UI, LINE report, and Office templates: Bangkok uses `แขวง... เขต... กรุงเทพมหานคร`, other provinces use `ต.... อ.... จ....` (removed `ต./แขวง` and `อ./เขต`).
+  - Added new template `บันทึกยืนยันความเป็นเจ้าของและยินยอม_Template.docx` (PDPA ม.80) with dynamic electronic device rows (`electronicDevices`), renamed combined arrest download to `บันทึกการจับกุม-ค้น-ยึด_...docx`, and implemented pure-JS aspect-ratio-preserving **image height locking** in `server-templates.js` for `.docx` and `.pptx`.
+  - Removed canvas downscaling/JPEG recompression on clipboard paste & file uploads in `ArrestRecordModal.jsx`, `WarrantModal.jsx`, and `FileDropzone.jsx` to preserve 100% original resolution.
+  - Improved `CaseOperationsView.jsx` ("ดูภาพรวมเคส & ผู้ต้องหา") modal width/table layout (`max-w-6xl`, sticky headers, clean column widths).
+  - Added multi-entry Social Investigation Info (`socialAccounts`: Type / ID / Name / Phone / Link) to `WarrantModal.jsx`, `ArrestsView.jsx`, `CaseOperationsView.jsx`, `server-gsheet.js`, and `gas/Code.gs`, fully searchable in both Arrests & Case Operations views.
 - **2026-11-25:**
   - Fixed To-Do (`งานในความรับผิดชอบ`) checkbox (`ขอแล้ว`, `ได้รับแล้ว`, `ดูไฟล์แล้ว`) & `No.` (`docNumber`) reset bug on page refresh: added 11 missing columns (`L1:V1`) to Google Sheet `งานในความรับผิดชอบ`, updated `server-gsheet.js` (`toSheetRows`, `fromSheetCases`, serialized `pushCollectionToGas` queue), `gas/Code.gs`, and `server.js`.
   - Created `PROJECT_CONTEXT.md` for token-efficient future development.
