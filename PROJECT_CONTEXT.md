@@ -85,6 +85,10 @@ Includes warrant info, suspect demographics, Drive `Folder_ID`, photos, 10 arres
 ---
 
 ## 6. Recent Changelog
+- **2026-12-05:**
+  - Rebuilt `template file/defult template/บันทึกการจับกุม_Template.docx` cleanly from latest reference file: restored missing officer signature block (`เจ้าพนักงานตำรวจชุดจับกุม กก.๒ บก.ปอท.` dynamic pairs for officers 1–10), removed duplicated `ม.22` / suspect signature paragraphs, added auto-summed `รวมสิ่งของตรวจยึดทั้งหมด` line, photo caption, and recorder signature name on photo page.
+  - Updated `ม.22 วรรคสอง_Template.docx` (`ตำแหน่ง {{ตำแหน่งผู้แจ้ง}}`) and `ม.23_Template.docx` (`ตำแหน่ง {{ตำแหน่งผู้ควบคุม}}`).
+  - Verified all 5 templates (`arrest_record`, `consent`, `sec22`, `sec23`, `ppt`) end-to-end with 0 leftover placeholders.
 - **2026-11-30:**
   - Switched all UI date displays & inputs (`DateInput.jsx`, `storage.js`, `TodoSheetTable.jsx`, `CaseModal.jsx`, `ArrestsView.jsx`) to Buddhist Era (**พ.ศ.**), while keeping native picker & date math compatible with both พ.ศ. and ค.ศ.
   - Cleaned Thai addresses across UI, LINE report, and Office templates: Bangkok uses `แขวง... เขต... กรุงเทพมหานคร`, other provinces use `ต.... อ.... จ....` (removed `ต./แขวง` and `อ./เขต`).

@@ -241,6 +241,12 @@ export function buildPlaceholderMap(warrant, personnel = [], allWarrants = []) {
     'จำนวนของกลาง': warrant.seizedEvidenceCount !== undefined && String(warrant.seizedEvidenceCount).trim() !== '' ? String(warrant.seizedEvidenceCount).trim() : '-',
     'จำนวนสิ่งของตรวจยึด': warrant.seizedInspectCount !== undefined && String(warrant.seizedInspectCount).trim() !== '' ? String(warrant.seizedInspectCount).trim() : '-',
     'จำนวนสิ่งของพิสูจน์ที่มา': warrant.seizedAmloCount !== undefined && String(warrant.seizedAmloCount).trim() !== '' ? String(warrant.seizedAmloCount).trim() : '-',
+    'รวมสิ่งของตรวจยึดทั้งหมด': (() => {
+      const nums = [warrant.seizedEvidenceCount, warrant.seizedInspectCount, warrant.seizedAmloCount]
+        .map((v) => parseInt(String(v ?? '').trim(), 10))
+        .filter((n) => !Number.isNaN(n) && n > 0);
+      return nums.length > 0 ? String(nums.reduce((a, b) => a + b, 0)) : '-';
+    })(),
     'เวลาเสร็จสิ้นการตรวจค้น': (warrant.searchEndTime || '').trim() || '............',
     'สิ่งของตรวจยึด': (warrant.seizedItemsSummary || '').trim() || '-',
     'คำให้การ': (warrant.pleaType || '').trim() || 'ปฏิเสธ',
@@ -660,6 +666,12 @@ function cleanupArrestRecordDynamicBlocks(xml, map) {
       const evenFilled = Boolean(map[`ชื่อคนที่ ${even}`]);
 
       if (!oddFilled && !evenFilled) {
+        // Keep the first officer signature slot as a blank line if no officers were selected at all
+        if (odd === 1) {
+          return pXml
+            .replace(new RegExp(`\\(ลงชื่อ\\)\\s*\\{\\{ยศคนที่ 2\\}\\}[.…]+ผู้จับกุม\\s*`, 'g'), '')
+            .replace(new RegExp(`\\(\\s*\\{\\{ชื่อคนที่ 2\\}\\}\\s*\\{\\{นามสกุลคนที่ 2\\}\\}\\s*\\)\\s*`, 'g'), '');
+        }
         return '';
       }
       if (oddFilled && !evenFilled) {
