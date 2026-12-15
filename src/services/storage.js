@@ -159,16 +159,129 @@ export const saveCases = async (cases) => {
   const settings = getSettings();
   if (settings.useCloudServer && settings.serverUrl) {
     try {
-      await fetch(`${settings.serverUrl}/cases/sync`, {
+      const base = settings.serverUrl.replace(/\/$/, '');
+      const res = await fetch(`${base}/cases/sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cases),
       });
+      if (!res.ok) {
+        return { cases, synced: false, error: `HTTP ${res.status}` };
+      }
+      const data = await res.json().catch(() => ({}));
+      const synced = data.googleSheetSynced !== false;
+      return {
+        cases,
+        synced,
+        error: synced ? null : (data.gasError || 'Google Sheet sync failed'),
+      };
     } catch (err) {
       console.warn('Could not sync to cloud server:', err.message);
+      return { cases, synced: false, error: err.message };
     }
   }
-  return cases;
+  return { cases, synced: true, error: null };
+};
+
+export const createCaseItem = async (caseItem) => {
+  const settings = getSettings();
+  if (settings.useCloudServer && settings.serverUrl) {
+    try {
+      const base = settings.serverUrl.replace(/\/$/, '');
+      const res = await fetch(`${base}/cases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(caseItem),
+      });
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, cases: null };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.cases)) {
+        safeSetLocalStorage(STORAGE_KEYS.CASES, data.cases);
+      }
+      const synced = data.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (data.gasError || 'Google Sheet sync failed'),
+        cases: Array.isArray(data.cases) ? data.cases : null,
+      };
+    } catch (err) {
+      console.warn('Could not create case on cloud server:', err.message);
+      return { ok: false, synced: false, error: err.message, cases: null };
+    }
+  }
+  return { ok: true, synced: true, error: null, cases: null };
+};
+
+export const updateCaseItem = async (id, casePatch) => {
+  const settings = getSettings();
+  if (settings.useCloudServer && settings.serverUrl) {
+    try {
+      const base = settings.serverUrl.replace(/\/$/, '');
+      let res = await fetch(`${base}/cases/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(casePatch),
+      });
+      if (res.status === 404) {
+        res = await fetch(`${base}/cases`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...casePatch, id }),
+        });
+      }
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, cases: null };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.cases)) {
+        safeSetLocalStorage(STORAGE_KEYS.CASES, data.cases);
+      }
+      const synced = data.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (data.gasError || 'Google Sheet sync failed'),
+        cases: Array.isArray(data.cases) ? data.cases : null,
+      };
+    } catch (err) {
+      console.warn('Could not update case on cloud server:', err.message);
+      return { ok: false, synced: false, error: err.message, cases: null };
+    }
+  }
+  return { ok: true, synced: true, error: null, cases: null };
+};
+
+export const deleteCaseItem = async (id) => {
+  const settings = getSettings();
+  if (settings.useCloudServer && settings.serverUrl) {
+    try {
+      const base = settings.serverUrl.replace(/\/$/, '');
+      const res = await fetch(`${base}/cases/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, cases: null };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.cases)) {
+        safeSetLocalStorage(STORAGE_KEYS.CASES, data.cases);
+      }
+      const synced = data.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (data.gasError || 'Google Sheet sync failed'),
+        cases: Array.isArray(data.cases) ? data.cases : null,
+      };
+    } catch (err) {
+      console.warn('Could not delete case on cloud server:', err.message);
+      return { ok: false, synced: false, error: err.message, cases: null };
+    }
+  }
+  return { ok: true, synced: true, error: null, cases: null };
 };
 
 // Parse DD/MM/YYYY or YYYY-MM-DD string into a valid Date object

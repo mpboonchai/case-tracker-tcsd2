@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Navbar from './components/Navbar';
 import LeaderView from './components/LeaderView';
 import MemberView from './components/MemberView';
@@ -11,6 +11,9 @@ import CloudSettingsModal from './components/CloudSettingsModal';
 import { 
   getCases, 
   saveCases, 
+  createCaseItem,
+  updateCaseItem,
+  deleteCaseItem,
   getUsers, 
   saveUsers, 
   getCurrentUser, 
@@ -28,11 +31,20 @@ export default function App() {
   const [users, setUsers] = useState(getUsers());
   const [currentUser, setCurrentUserState] = useState(getCurrentUser());
   const [cases, setCases] = useState([]);
+  const casesRef = useRef([]);
+  const [isSyncingCases, setIsSyncingCases] = useState(false);
+  const isSyncingCasesRef = useRef(false);
+  const [caseSyncError, setCaseSyncError] = useState('');
   const [personnel, setPersonnel] = useState([]);
   const [warrants, setWarrants] = useState([]);
   const [operations, setOperations] = useState([]);
   const [selectedArrestCaseFilter, setSelectedArrestCaseFilter] = useState('all');
   const [isLoading, setIsLoading] = useState(true);
+
+  const updateCasesState = (nextCases) => {
+    casesRef.current = nextCases;
+    setCases(nextCases);
+  };
   
   // Views: 'leader', 'member', 'operations', 'personnel', 'arrests'
   const [activeView, setActiveView] = useState(
@@ -57,7 +69,7 @@ export default function App() {
           getWarrants(),
           getOperations()
         ]);
-        setCases(loadedCases);
+        updateCasesState(loadedCases);
         setPersonnel(loadedPersonnel);
         setWarrants(loadedWarrants);
         setOperations(loadedOperations);
@@ -70,12 +82,13 @@ export default function App() {
     initData();
   }, []);
 
-  // Auto-refresh Warrants & Case Operations when user switches back to this browser tab (e.g. after editing Google Sheet)
+  // Auto-refresh Cases (ToDoList), Warrants & Case Operations when user switches back to this browser tab
   useEffect(() => {
     let lastFocusRefresh = Date.now();
     const handleWindowFocus = async () => {
-      // Do not background-refresh if user has any modal open or is actively typing
+      // Do not background-refresh if user has any modal open, is actively typing, or has a pending save
       if (
+        isSyncingCasesRef.current ||
         document.querySelector('.fixed.inset-0') ||
         document.activeElement?.tagName === 'INPUT' ||
         document.activeElement?.tagName === 'TEXTAREA' ||
@@ -86,10 +99,14 @@ export default function App() {
       if (Date.now() - lastFocusRefresh < 12000) return;
       lastFocusRefresh = Date.now();
       try {
-        const [freshWarrants, freshOps] = await Promise.all([
+        const [freshCases, freshWarrants, freshOps] = await Promise.all([
+          getCases(),
           getWarrants(),
           getOperations()
         ]);
+        if (Array.isArray(freshCases) && !isSyncingCasesRef.current) {
+          updateCasesState(freshCases);
+        }
         if (Array.isArray(freshWarrants)) setWarrants(freshWarrants);
         if (Array.isArray(freshOps)) setOperations(freshOps);
       } catch {
@@ -149,6 +166,28 @@ export default function App() {
     setIsLoginModalOpen(true);
   };
 
+  const runCaseSyncOp = async (fn) => {
+    isSyncingCasesRef.current = true;
+    setIsSyncingCases(true);
+    setCaseSyncError('');
+    try {
+      const res = await fn();
+      if (res && Array.isArray(res.cases)) {
+        updateCasesState(res.cases);
+      }
+      if (res && (res.ok === false || res.synced === false)) {
+        setCaseSyncError(res.error || 'ไม่สามารถซิงค์ข้อมูลลง Google Sheet ได้');
+      }
+      return res;
+    } catch (err) {
+      setCaseSyncError(err.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+      return { ok: false, synced: false, error: err.message };
+    } finally {
+      isSyncingCasesRef.current = false;
+      setIsSyncingCases(false);
+    }
+  };
+
   // Toggle Checkbox handler (1. ขอข้อมูล, 2. ได้รับ, 3. ตรวจสอบ)
   const handleToggleCheck = async (caseId, field, newValue) => {
     const now = new Date();
@@ -168,7 +207,8 @@ export default function App() {
       ? `ติ๊กเลือกเครื่องหมาย: ${fieldNames[field] || field}` 
       : `ยกเลิกการติ๊ก: ${fieldNames[field] || field}`;
 
-    const updatedCases = cases.map(c => {
+    let updatedRecord = null;
+    const updatedCases = casesRef.current.map(c => {
       if (c.id === caseId) {
         const updated = { ...c, [field]: newValue };
 
@@ -192,39 +232,42 @@ export default function App() {
         };
 
         updated.history = [historyEntry, ...(c.history || [])];
+        updatedRecord = updated;
         return updated;
       }
       return c;
     });
 
-    setCases(updatedCases);
-    await saveCases(updatedCases);
+    updateCasesState(updatedCases);
+    if (updatedRecord) {
+      await runCaseSyncOp(() => updateCaseItem(caseId, updatedRecord));
+    }
   };
 
   // Save case (Create or Update) — new cases append to the end of the list
   const handleSaveCase = async (caseData) => {
     const id = caseData.id || `case-${Date.now()}`;
     const record = { ...caseData, id };
-    let updatedCases = [];
-    const exists = cases.some(c => c.id === id);
+    const currentList = casesRef.current;
+    const exists = currentList.some(c => c.id === id);
 
-    if (exists) {
-      updatedCases = cases.map(c => (c.id === id ? { ...c, ...record } : c));
-    } else {
-      updatedCases = [...cases, record];
-    }
+    const updatedCases = exists
+      ? currentList.map(c => (c.id === id ? { ...c, ...record } : c))
+      : [...currentList, record];
 
-    setCases(updatedCases);
-    await saveCases(updatedCases);
+    updateCasesState(updatedCases);
+    await runCaseSyncOp(() =>
+      exists ? updateCaseItem(id, record) : createCaseItem(record)
+    );
   };
 
   // Delete case
   const handleDeleteCase = async (caseId) => {
-    const target = cases.find(c => c.id === caseId);
+    const target = casesRef.current.find(c => c.id === caseId);
     if (confirm(`คุณต้องการลบสำนวนคดี "${target?.title || caseId}" ใช่หรือไม่?`)) {
-      const updated = cases.filter(c => c.id !== caseId);
-      setCases(updated);
-      await saveCases(updated);
+      const updated = casesRef.current.filter(c => c.id !== caseId);
+      updateCasesState(updated);
+      await runCaseSyncOp(() => deleteCaseItem(caseId));
     }
   };
 
@@ -245,8 +288,8 @@ export default function App() {
   };
 
   const handleUpdateAllCases = async (newCases) => {
-    setCases(newCases);
-    await saveCases(newCases);
+    updateCasesState(newCases);
+    await runCaseSyncOp(() => saveCases(newCases));
   };
 
   // Personnel handlers
@@ -373,6 +416,24 @@ export default function App() {
 
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {isSyncingCases && (
+          <div className="mb-3 px-3 py-2 rounded-lg bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs flex items-center gap-2">
+            <span className="w-3 h-3 border-2 border-blue-300/30 border-t-blue-300 rounded-full animate-spin inline-block"></span>
+            <span>กำลังบันทึกรายการลง Cloud & Google Sheet... กรุณาอย่าเพิ่งปิดหน้านี้</span>
+          </div>
+        )}
+        {caseSyncError && !isSyncingCases && (
+          <div className="mb-3 px-3 py-2 rounded-lg bg-red-500/15 border border-red-400/40 text-red-200 text-xs flex flex-wrap items-center justify-between gap-2">
+            <span>⚠️ บันทึกลง Google Sheet ไม่สำเร็จ: {caseSyncError} (ข้อมูลอาจหายเมื่อเซิร์ฟเวอร์รีเซ็ต)</span>
+            <button
+              type="button"
+              onClick={() => runCaseSyncOp(() => saveCases(casesRef.current))}
+              className="px-2.5 py-1 rounded bg-red-500/30 hover:bg-red-500/50 text-white font-semibold border border-red-400/40 transition"
+            >
+              ลองซิงค์ใหม่
+            </button>
+          </div>
+        )}
         
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-24 space-y-4">
