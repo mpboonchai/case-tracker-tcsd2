@@ -85,6 +85,8 @@ Includes warrant info, suspect demographics, Drive `Folder_ID`, photos, 10 arres
 ---
 
 ## 6. Recent Changelog
+- **2026-12-20:**
+  - Widened the `ผล` (`result`) column in `src/components/TodoSheetTable.jsx` from `w-32` to `min-w-[260px]` and upgraded inline-edit & quick-add `ผล` inputs to resizable multi-line `<textarea>` fields for comfortable reading and typing.
 - **2026-12-05:**
   - Rebuilt `template file/defult template/บันทึกการจับกุม_Template.docx` cleanly from latest reference file: restored missing officer signature block (`เจ้าพนักงานตำรวจชุดจับกุม กก.๒ บก.ปอท.` dynamic pairs for officers 1–10), removed duplicated `ม.22` / suspect signature paragraphs, added auto-summed `รวมสิ่งของตรวจยึดทั้งหมด` line, photo caption, and recorder signature name on photo page.
   - Updated `ม.22 วรรคสอง_Template.docx` (`ตำแหน่ง {{ตำแหน่งผู้แจ้ง}}`) and `ม.23_Template.docx` (`ตำแหน่ง {{ตำแหน่งผู้ควบคุม}}`).

@@ -607,7 +607,7 @@ export default function TodoSheetTable({
                         <th className="py-2.5 px-3 text-center border-r border-emerald-600/50 w-36 whitespace-nowrap">
                           ช่องทาง
                         </th>
-                        <th className="py-2.5 px-3 text-center border-r border-emerald-600/50 w-32 whitespace-nowrap">
+                        <th className="py-2.5 px-3 text-center border-r border-emerald-600/50 min-w-[260px] whitespace-nowrap">
                           ผล
                         </th>
                         <th className="py-2.5 px-2 text-center w-20 whitespace-nowrap">
@@ -858,9 +858,9 @@ export default function TodoSheetTable({
                               </td>
 
                               {/* ผล */}
-                              <td className="p-1.5 border-r border-slate-300/60">
-                                <input
-                                  type="text"
+                              <td className="p-1.5 border-r border-slate-300/60 min-w-[260px]">
+                                <textarea
+                                  rows={3}
                                   value={editDraft.result}
                                   onChange={(e) =>
                                     setEditDraft({
@@ -868,8 +868,8 @@ export default function TodoSheetTable({
                                       result: e.target.value
                                     })
                                   }
-                                  placeholder="ผลที่ได้..."
-                                  className="w-full px-2 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                  placeholder="ระบุผลที่ได้จากการตรวจสอบ/ตอบกลับ..."
+                                  className="w-full min-w-[240px] px-2.5 py-1.5 rounded border border-indigo-400 text-xs bg-white text-slate-900 resize-y leading-relaxed"
                                 />
                               </td>
 
@@ -1059,7 +1059,7 @@ export default function TodoSheetTable({
 
                             {/* 10. ผล */}
                             <td
-                              className={`py-2 px-2.5 text-left whitespace-pre-line border-r ${
+                              className={`py-2 px-2.5 text-left whitespace-pre-line break-words min-w-[260px] border-r ${
                                 isLightSheet
                                   ? 'border-slate-300/70'
                                   : 'border-slate-800'
@@ -1246,17 +1246,17 @@ export default function TodoSheetTable({
                         </td>
 
                         {/* ผล */}
-                        <td className="p-1.5 border-r border-slate-300/60">
-                          <input
-                            type="text"
+                        <td className="p-1.5 border-r border-slate-300/60 min-w-[260px]">
+                          <textarea
+                            rows={2}
                             value={draft.result}
                             onChange={(e) =>
                               updateDraftForGroup(groupName, {
                                 result: e.target.value
                               })
                             }
-                            placeholder="ผล"
-                            className="w-full px-2 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                            placeholder="ระบุผลที่ได้..."
+                            className="w-full min-w-[240px] px-2.5 py-1.5 rounded border border-emerald-600/50 text-xs bg-white text-slate-900 resize-y leading-snug"
                           />
                         </td>
 
