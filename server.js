@@ -78,19 +78,40 @@ app.get('/api/cases', async (req, res) => {
 });
 
 // CREATE a case
-app.post('/api/cases', (req, res) => {
-  const newCase = req.body;
+app.post('/api/cases', async (req, res) => {
+  if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
+    await syncFromGoogleSheet();
+  }
+  const newCase = { ...req.body };
   if (!newCase.id) {
     newCase.id = `case-${Date.now()}`;
   }
   const cases = readJson(CASES_FILE, []);
-  cases.push(newCase);
+  const existingIdx = cases.findIndex(c => c.id === newCase.id);
+  if (existingIdx !== -1) {
+    cases[existingIdx] = { ...cases[existingIdx], ...newCase };
+  } else {
+    cases.push(newCase);
+  }
   writeJson(CASES_FILE, cases);
-  res.status(201).json(newCase);
+  const gas = await pushCollectionToGas('cases', cases);
+  if (gas.synced) {
+    lastSheetPullAt = Date.now();
+  }
+  res.status(201).json({
+    ...newCase,
+    item: newCase,
+    cases,
+    googleSheetSynced: gas.synced,
+    gasError: gas.error || null
+  });
 });
 
 // UPDATE a case
-app.put('/api/cases/:id', (req, res) => {
+app.put('/api/cases/:id', async (req, res) => {
+  if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
+    await syncFromGoogleSheet();
+  }
   const { id } = req.params;
   const updatedData = req.body;
   const cases = readJson(CASES_FILE, []);
@@ -98,18 +119,41 @@ app.put('/api/cases/:id', (req, res) => {
   if (index === -1) {
     return res.status(404).json({ error: 'Case not found' });
   }
-  cases[index] = { ...cases[index], ...updatedData };
+  cases[index] = { ...cases[index], ...updatedData, id };
   writeJson(CASES_FILE, cases);
-  res.json(cases[index]);
+  const gas = await pushCollectionToGas('cases', cases);
+  if (gas.synced) {
+    lastSheetPullAt = Date.now();
+  }
+  res.json({
+    ...cases[index],
+    item: cases[index],
+    cases,
+    googleSheetSynced: gas.synced,
+    gasError: gas.error || null
+  });
 });
 
 // DELETE a case
-app.delete('/api/cases/:id', (req, res) => {
+app.delete('/api/cases/:id', async (req, res) => {
+  if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
+    await syncFromGoogleSheet();
+  }
   const { id } = req.params;
   let cases = readJson(CASES_FILE, []);
   cases = cases.filter(c => c.id !== id);
   writeJson(CASES_FILE, cases);
-  res.json({ success: true, id });
+  const gas = await pushCollectionToGas('cases', cases);
+  if (gas.synced) {
+    lastSheetPullAt = Date.now();
+  }
+  res.json({
+    success: true,
+    id,
+    cases,
+    googleSheetSynced: gas.synced,
+    gasError: gas.error || null
+  });
 });
 
 // SYNC ALL CASES (Batch upload + Real-time Google Sheet sync)
@@ -118,8 +162,15 @@ app.post('/api/cases/sync', async (req, res) => {
   if (Array.isArray(cases)) {
     writeJson(CASES_FILE, cases);
     const gas = await pushCollectionToGas('cases', cases);
-    lastSheetPullAt = Date.now();
-    res.json({ success: true, count: cases.length, googleSheetSynced: gas.synced });
+    if (gas.synced) {
+      lastSheetPullAt = Date.now();
+    }
+    res.json({
+      success: true,
+      count: cases.length,
+      googleSheetSynced: gas.synced,
+      gasError: gas.error || null
+    });
   } else {
     res.status(400).json({ error: 'Invalid data format' });
   }
@@ -276,44 +327,54 @@ app.post('/api/login', (req, res) => {
 });
 
 // Pull latest Warrants & Case Operations from Google Sheet (prevents data loss across Render redeploys)
-async function syncFromGoogleSheet() {
-  try {
-    const personnel = readJson(PERSONNEL_FILE, []);
-    const localCases = readJson(CASES_FILE, []);
-    const localWarrants = readJson(WARRANTS_FILE, []);
-    const localOperations = readJson(OPERATIONS_FILE, []);
-    const pulled = await pullAllFromGas({
-      cases: localCases,
-      personnel,
-      warrants: localWarrants,
-      operations: localOperations,
-    });
-    if (!pulled.success) return { synced: false, error: pulled.error };
+let activeSheetPullPromise = null;
 
-    if (Array.isArray(pulled.cases)) {
-      writeJson(CASES_FILE, pulled.cases);
-    }
-    if (Array.isArray(pulled.warrants)) {
-      const syncedWarrants = await offloadImagesToDrive(pulled.warrants, localWarrants);
-      writeJson(WARRANTS_FILE, syncedWarrants);
-    }
-    if (Array.isArray(pulled.operations)) {
-      writeJson(OPERATIONS_FILE, pulled.operations);
-    }
-    lastSheetPullAt = Date.now();
-    console.log(
-      `[GAS Sync] Hydrated from Google Sheet: cases=${pulled.cases?.length ?? 0}, warrants=${pulled.warrants?.length ?? 0}, operations=${pulled.operations?.length ?? 0}`
-    );
-    return {
-      synced: true,
-      casesCount: pulled.cases?.length ?? 0,
-      warrantsCount: pulled.warrants?.length ?? 0,
-      operationsCount: pulled.operations?.length ?? 0,
-    };
-  } catch (err) {
-    console.warn('[GAS Sync] Startup pull skipped:', err.message);
-    return { synced: false, error: err.message };
+async function syncFromGoogleSheet() {
+  if (activeSheetPullPromise) {
+    return activeSheetPullPromise;
   }
+  activeSheetPullPromise = (async () => {
+    try {
+      const personnel = readJson(PERSONNEL_FILE, []);
+      const localCases = readJson(CASES_FILE, []);
+      const localWarrants = readJson(WARRANTS_FILE, []);
+      const localOperations = readJson(OPERATIONS_FILE, []);
+      const pulled = await pullAllFromGas({
+        cases: localCases,
+        personnel,
+        warrants: localWarrants,
+        operations: localOperations,
+      });
+      if (!pulled.success) return { synced: false, error: pulled.error };
+
+      if (Array.isArray(pulled.cases)) {
+        writeJson(CASES_FILE, pulled.cases);
+      }
+      if (Array.isArray(pulled.warrants)) {
+        const syncedWarrants = await offloadImagesToDrive(pulled.warrants, localWarrants);
+        writeJson(WARRANTS_FILE, syncedWarrants);
+      }
+      if (Array.isArray(pulled.operations)) {
+        writeJson(OPERATIONS_FILE, pulled.operations);
+      }
+      lastSheetPullAt = Date.now();
+      console.log(
+        `[GAS Sync] Hydrated from Google Sheet: cases=${pulled.cases?.length ?? 0}, warrants=${pulled.warrants?.length ?? 0}, operations=${pulled.operations?.length ?? 0}`
+      );
+      return {
+        synced: true,
+        casesCount: pulled.cases?.length ?? 0,
+        warrantsCount: pulled.warrants?.length ?? 0,
+        operationsCount: pulled.operations?.length ?? 0,
+      };
+    } catch (err) {
+      console.warn('[GAS Sync] Startup pull skipped:', err.message);
+      return { synced: false, error: err.message };
+    } finally {
+      activeSheetPullPromise = null;
+    }
+  })();
+  return activeSheetPullPromise;
 }
 
 app.post('/api/sync-from-sheet', async (_req, res) => {

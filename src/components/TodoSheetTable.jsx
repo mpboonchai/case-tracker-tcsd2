@@ -129,6 +129,7 @@ export default function TodoSheetTable({
   // Inline editing state
   const [editingRowId, setEditingRowId] = useState(null);
   const [editDraft, setEditDraft] = useState({});
+  const [isSavingRow, setIsSavingRow] = useState(false);
 
   const todayFormatted = () => {
     const now = new Date();
@@ -287,7 +288,7 @@ export default function TodoSheetTable({
   };
 
   const saveInlineEdit = async (item) => {
-    if (!onSaveCase) return;
+    if (!onSaveCase || isSavingRow) return;
     const updated = {
       ...item,
       caseName: (editDraft.caseName || '').trim(),
@@ -304,11 +305,17 @@ export default function TodoSheetTable({
       channel: editDraft.channel,
       result: editDraft.result
     };
-    await onSaveCase(updated);
-    setEditingRowId(null);
+    setIsSavingRow(true);
+    try {
+      await onSaveCase(updated);
+      setEditingRowId(null);
+    } finally {
+      setIsSavingRow(false);
+    }
   };
 
   const handleQuickAddRow = async (groupName) => {
+    if (isSavingRow) return;
     const draft = getDraftForGroup(groupName);
     if (
       !draft.details.trim() &&
@@ -370,24 +377,29 @@ export default function TodoSheetTable({
       history: []
     };
 
-    await onSaveCase(payload);
+    setIsSavingRow(true);
+    try {
+      await onSaveCase(payload);
 
-    const nextNo =
-      draft.docNumber && /^\d+$/.test(draft.docNumber.trim())
-        ? String(Number(draft.docNumber.trim()) + 1)
-        : '';
+      const nextNo =
+        draft.docNumber && /^\d+$/.test(draft.docNumber.trim())
+          ? String(Number(draft.docNumber.trim()) + 1)
+          : '';
 
-    updateDraftForGroup(groupName, {
-      check1_requested: true,
-      check2_received: false,
-      check3_verified: false,
-      docNumber: nextNo,
-      targetAgency: '',
-      details: '',
-      notes: '',
-      channel: '',
-      result: ''
-    });
+      updateDraftForGroup(groupName, {
+        check1_requested: true,
+        check2_received: false,
+        check3_verified: false,
+        docNumber: nextNo,
+        targetAgency: '',
+        details: '',
+        notes: '',
+        channel: '',
+        result: ''
+      });
+    } finally {
+      setIsSavingRow(false);
+    }
   };
 
   return (
