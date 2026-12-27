@@ -413,6 +413,7 @@ function toSheetRows(collection, items, personnel = []) {
         'วันที่เปิดเคส': op.startDate || '',
         'ลิงก์โฟลเดอร์ Drive': op.driveFolderUrl || '',
         'ลิงก์ที่เกี่ยวข้อง': op.relatedLinks || '',
+        'ลิงก์พรีเซนเทชั่น': op.presentationUrl || '',
         'อัปเดตล่าสุด': op.updatedAt || '',
       };
     });
@@ -619,6 +620,7 @@ function fromSheetOperations(rows, personnel = [], existingOps = []) {
         startDate: r['วันที่เปิดเคส'] || '',
         driveFolderUrl: r['ลิงก์โฟลเดอร์ Drive'] || '',
         relatedLinks: r['ลิงก์ที่เกี่ยวข้อง'] || '',
+        presentationUrl: r['ลิงก์พรีเซนเทชั่น'] !== undefined ? String(r['ลิงก์พรีเซนเทชั่น']).trim() : (existing?.presentationUrl || ''),
         updatedAt: r['อัปเดตล่าสุด'] || '',
       };
     });

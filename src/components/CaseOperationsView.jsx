@@ -24,7 +24,8 @@ import {
   FolderOpen,
   Link as LinkIcon,
   LayoutGrid,
-  List
+  List,
+  Presentation
 } from 'lucide-react';
 import { CASE_OPERATION_STATUSES } from '../data/initialData';
 import { formatThaiDate } from '../services/storage';
@@ -89,7 +90,8 @@ export default function CaseOperationsView({
     leadOfficerId: '',
     startDate: getTodayDMY(),
     driveFolderUrl: '',
-    relatedLinks: ''
+    relatedLinks: '',
+    presentationUrl: ''
   });
 
   // Build operations list from stored operations (do not resurrect deleted operations as virtual cards)
@@ -228,7 +230,8 @@ export default function CaseOperationsView({
       leadOfficerId: personnel[0]?.id || '',
       startDate: getTodayDMY(),
       driveFolderUrl: '',
-      relatedLinks: ''
+      relatedLinks: '',
+      presentationUrl: ''
     });
     setIsFormModalOpen(true);
   };
@@ -247,7 +250,8 @@ export default function CaseOperationsView({
       leadOfficerId: op.leadOfficerId || '',
       startDate: toDMY(op.startDate) || getTodayDMY(),
       driveFolderUrl: op.driveFolderUrl || '',
-      relatedLinks: op.relatedLinks || ''
+      relatedLinks: op.relatedLinks || '',
+      presentationUrl: op.presentationUrl || ''
     });
     setIsFormModalOpen(true);
   };
@@ -267,6 +271,7 @@ export default function CaseOperationsView({
       startDate: formData.startDate,
       driveFolderUrl: formData.driveFolderUrl.trim(),
       relatedLinks: formData.relatedLinks.trim(),
+      presentationUrl: formData.presentationUrl.trim(),
       updatedAt: new Date().toISOString()
     };
 
@@ -289,6 +294,7 @@ export default function CaseOperationsView({
       startDate: toDMY(op.startDate) || getTodayDMY(),
       driveFolderUrl: op.driveFolderUrl || '',
       relatedLinks: op.relatedLinks || '',
+      presentationUrl: op.presentationUrl || '',
       updatedAt: new Date().toISOString()
     };
     onSaveOperation(payload);
@@ -867,6 +873,19 @@ export default function CaseOperationsView({
                         <span>ดูภาพรวมเคส & ผู้ต้องหา ({op.totalSuspects})</span>
                       </button>
 
+                      {op.presentationUrl && (
+                        <a
+                          href={op.presentationUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/30 transition cursor-pointer"
+                          title="เปิดลิงก์พรีเซนเทชั่น"
+                        >
+                          <Presentation className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+
                       <button
                         onClick={() => handleOpenEdit(op)}
                         className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer"
@@ -1023,6 +1042,18 @@ export default function CaseOperationsView({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {activeDetailOp.presentationUrl && (
+                  <a
+                    href={activeDetailOp.presentationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-xs font-semibold text-amber-300 hover:text-slate-950 border border-amber-500/40 transition cursor-pointer"
+                  >
+                    <Presentation className="w-3.5 h-3.5" />
+                    <span>เปิดพรีเซนเทชั่น</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
                 <button
                   onClick={() => {
                     handleOpenEdit(activeDetailOp);
@@ -1344,6 +1375,21 @@ export default function CaseOperationsView({
                   }
                   placeholder="บันทึกรายละเอียดเพิ่มเติม ความคืบหน้าการขยายผล หรือสิ่งที่ต้องดำเนินการต่อ..."
                   className="w-full px-3 py-2 bg-[#091022] border border-purple-500/40 rounded-xl text-sm text-white focus:outline-none focus:border-purple-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-amber-300 mb-1">
+                  ลิงก์พรีเซนเทชั่น (Google Slides / Canva / PowerPoint / PDF)
+                </label>
+                <input
+                  type="url"
+                  value={formData.presentationUrl}
+                  onChange={(e) =>
+                    setFormData({ ...formData, presentationUrl: e.target.value })
+                  }
+                  placeholder="https://docs.google.com/presentation/... หรือลิงก์สไลด์นำเสนอ"
+                  className="w-full px-3 py-2 bg-[#091022] border border-amber-500/40 rounded-xl text-sm text-white focus:outline-none focus:border-amber-400"
                 />
               </div>
 
