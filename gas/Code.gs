@@ -359,6 +359,22 @@ function writeObjectsToTab(ss, tabName, rows) {
     headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
   }
 
+  // Ensure 'ลิงก์พรีเซนเทชั่น' column exists in 'เคสคดี'
+  if (tabName === (TAB_MAP['operations'] || 'เคสคดี')) {
+    var neededOpCols = ['ลิงก์พรีเซนเทชั่น'];
+    for (var oc = 0; oc < neededOpCols.length; oc++) {
+      var opColTitle = neededOpCols[oc];
+      var hasOpCol = headers.some(function(h) {
+        return String(h || '').trim() === opColTitle;
+      });
+      if (!hasOpCol) {
+        lastCol += 1;
+        sheet.getRange(1, lastCol).setValue(opColTitle);
+      }
+    }
+    headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  }
+
   var isWarrantsTab = tabName === (TAB_MAP['warrants'] || 'การจับกุม');
   var existingById = {};
   var lastRow = sheet.getLastRow();
