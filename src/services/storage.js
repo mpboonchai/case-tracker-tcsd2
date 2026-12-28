@@ -603,28 +603,143 @@ const saveCollection = async (storageKey, endpoint, items) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(items),
       });
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (json && Array.isArray(json.items)) {
-          safeSetLocalStorage(storageKey, json.items);
-          return json.items;
-        }
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, items };
       }
+      const json = await res.json().catch(() => ({}));
+      const nextItems = Array.isArray(json.items) ? json.items : items;
+      safeSetLocalStorage(storageKey, nextItems);
+      const synced = json.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (json.gasError || 'Google Sheet sync failed'),
+        items: nextItems,
+      };
     } catch (err) {
       console.warn(`Could not sync ${endpoint} to server:`, err.message);
+      return { ok: false, synced: false, error: err.message, items };
     }
   }
-  return items;
+  return { ok: true, synced: true, error: null, items };
+};
+
+const createCollectionItem = async (storageKey, endpoint, item) => {
+  const settings = getSettings();
+  if (settings.useCloudServer && settings.serverUrl) {
+    try {
+      const res = await fetch(`${settings.serverUrl.replace(/\/$/, '')}/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item),
+      });
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, items: null };
+      }
+      const json = await res.json().catch(() => ({}));
+      if (Array.isArray(json.items)) {
+        safeSetLocalStorage(storageKey, json.items);
+      }
+      const synced = json.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (json.gasError || 'Google Sheet sync failed'),
+        items: Array.isArray(json.items) ? json.items : null,
+      };
+    } catch (err) {
+      console.warn(`Could not create ${endpoint} item on server:`, err.message);
+      return { ok: false, synced: false, error: err.message, items: null };
+    }
+  }
+  return { ok: true, synced: true, error: null, items: null };
+};
+
+const updateCollectionItem = async (storageKey, endpoint, id, patch) => {
+  const settings = getSettings();
+  if (settings.useCloudServer && settings.serverUrl) {
+    try {
+      const base = settings.serverUrl.replace(/\/$/, '');
+      let res = await fetch(`${base}/${endpoint}/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (res.status === 404) {
+        res = await fetch(`${base}/${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...patch, id }),
+        });
+      }
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, items: null };
+      }
+      const json = await res.json().catch(() => ({}));
+      if (Array.isArray(json.items)) {
+        safeSetLocalStorage(storageKey, json.items);
+      }
+      const synced = json.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (json.gasError || 'Google Sheet sync failed'),
+        items: Array.isArray(json.items) ? json.items : null,
+      };
+    } catch (err) {
+      console.warn(`Could not update ${endpoint} item on server:`, err.message);
+      return { ok: false, synced: false, error: err.message, items: null };
+    }
+  }
+  return { ok: true, synced: true, error: null, items: null };
+};
+
+const deleteCollectionItem = async (storageKey, endpoint, id) => {
+  const settings = getSettings();
+  if (settings.useCloudServer && settings.serverUrl) {
+    try {
+      const res = await fetch(`${settings.serverUrl.replace(/\/$/, '')}/${endpoint}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        return { ok: false, synced: false, error: `HTTP ${res.status}`, items: null };
+      }
+      const json = await res.json().catch(() => ({}));
+      if (Array.isArray(json.items)) {
+        safeSetLocalStorage(storageKey, json.items);
+      }
+      const synced = json.googleSheetSynced !== false;
+      return {
+        ok: true,
+        synced,
+        error: synced ? null : (json.gasError || 'Google Sheet sync failed'),
+        items: Array.isArray(json.items) ? json.items : null,
+      };
+    } catch (err) {
+      console.warn(`Could not delete ${endpoint} item on server:`, err.message);
+      return { ok: false, synced: false, error: err.message, items: null };
+    }
+  }
+  return { ok: true, synced: true, error: null, items: null };
 };
 
 export const getPersonnel = () => getCollection(STORAGE_KEYS.PERSONNEL, 'personnel', INITIAL_PERSONNEL);
 export const savePersonnel = (list) => saveCollection(STORAGE_KEYS.PERSONNEL, 'personnel', list);
+export const createPersonnelItem = (item) => createCollectionItem(STORAGE_KEYS.PERSONNEL, 'personnel', item);
+export const updatePersonnelItem = (id, patch) => updateCollectionItem(STORAGE_KEYS.PERSONNEL, 'personnel', id, patch);
+export const deletePersonnelItem = (id) => deleteCollectionItem(STORAGE_KEYS.PERSONNEL, 'personnel', id);
 
 export const getWarrants = () => getCollection(STORAGE_KEYS.WARRANTS, 'warrants', INITIAL_WARRANTS);
 export const saveWarrants = (list) => saveCollection(STORAGE_KEYS.WARRANTS, 'warrants', list);
+export const createWarrantItem = (item) => createCollectionItem(STORAGE_KEYS.WARRANTS, 'warrants', item);
+export const updateWarrantItem = (id, patch) => updateCollectionItem(STORAGE_KEYS.WARRANTS, 'warrants', id, patch);
+export const deleteWarrantItem = (id) => deleteCollectionItem(STORAGE_KEYS.WARRANTS, 'warrants', id);
 
 export const getOperations = () => getCollection(STORAGE_KEYS.OPERATIONS, 'operations', INITIAL_OPERATIONS);
 export const saveOperations = (list) => saveCollection(STORAGE_KEYS.OPERATIONS, 'operations', list);
+export const createOperationItem = (item) => createCollectionItem(STORAGE_KEYS.OPERATIONS, 'operations', item);
+export const updateOperationItem = (id, patch) => updateCollectionItem(STORAGE_KEYS.OPERATIONS, 'operations', id, patch);
+export const deleteOperationItem = (id) => deleteCollectionItem(STORAGE_KEYS.OPERATIONS, 'operations', id);
 
 export const calculateAge = (dobStr) => {
   if (!dobStr) return '';
