@@ -70,11 +70,10 @@ export default function MemberView({
     if (statusFilter === 'in_progress') {
       if (item.status !== 'in_progress' || (item.check1_requested && item.check2_received && item.check3_verified)) return false;
     } else if (statusFilter === 'waiting_agency') {
-      if (item.status !== 'waiting_agency' && !(item.check1_requested && !item.check2_received)) return false;
+      if ((item.status !== 'waiting_agency' && !(item.check1_requested && !item.check2_received)) || item.status === 'completed') return false;
     } else if (statusFilter === 'overdue') {
       if (item.status === 'completed' || (item.check1_requested && item.check2_received && item.check3_verified)) return false;
-      const today = new Date().toISOString().slice(0, 10);
-      if (!item.deadline || item.deadline >= today) return false;
+      if (getDeadlineStatus(item.deadline).type !== 'overdue') return false;
     } else if (statusFilter === 'completed') {
       if (item.status !== 'completed' && !(item.check1_requested && item.check2_received && item.check3_verified)) return false;
     }
@@ -209,7 +208,25 @@ export default function MemberView({
             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
             <span>หน้า Dashboard ภาพรวมทีม: ดูสถิติคดีทั้งหมด ความคืบหน้า 3 ขั้นตอน และหน่วยงานที่รอผล</span>
           </div>
-          <DashboardOverview cases={cases} users={users} />
+          <DashboardOverview
+            cases={cases}
+            users={users}
+            currentUser={currentUser}
+            onOpenDetails={onOpenDetails}
+            onSelectOfficerFilter={(officerId) => {
+              setOfficerFilter(officerId);
+              setMemberTab('all_tasks');
+            }}
+            onSelectStatusFilter={(status, onlyMine) => {
+              setStatusFilter(status);
+              if (onlyMine) {
+                setMemberTab('my_tasks');
+              } else {
+                setOfficerFilter('all');
+                setMemberTab('all_tasks');
+              }
+            }}
+          />
         </div>
       ) : (
         <div className="space-y-3.5 animate-fadeIn">

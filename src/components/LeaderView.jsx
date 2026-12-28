@@ -4,7 +4,7 @@ import CaseFilterBar from './CaseFilterBar';
 import CaseCard from './CaseCard';
 import TodoSheetTable from './TodoSheetTable';
 import { Users, FileSpreadsheet } from 'lucide-react';
-import { exportToExcel } from '../services/storage';
+import { exportToExcel, getDeadlineStatus } from '../services/storage';
 
 export default function LeaderView({
   cases,
@@ -54,11 +54,10 @@ export default function LeaderView({
     if (statusFilter === 'in_progress') {
       if (item.status !== 'in_progress' || (item.check1_requested && item.check2_received && item.check3_verified)) return false;
     } else if (statusFilter === 'waiting_agency') {
-      if (item.status !== 'waiting_agency' && !(item.check1_requested && !item.check2_received)) return false;
+      if ((item.status !== 'waiting_agency' && !(item.check1_requested && !item.check2_received)) || item.status === 'completed') return false;
     } else if (statusFilter === 'overdue') {
       if (item.status === 'completed' || (item.check1_requested && item.check2_received && item.check3_verified)) return false;
-      const today = new Date().toISOString().slice(0, 10);
-      if (!item.deadline || item.deadline >= today) return false;
+      if (getDeadlineStatus(item.deadline).type !== 'overdue') return false;
     } else if (statusFilter === 'completed') {
       if (item.status !== 'completed' && !(item.check1_requested && item.check2_received && item.check3_verified)) return false;
     }
@@ -74,7 +73,7 @@ export default function LeaderView({
     }
 
     if (officerFilter !== 'all') {
-      const isMain = item.assignedTo === officerFilter;
+      const isMain = item.assignedTo === officerFilter || (users.find(u => u.id === officerFilter)?.name && (item.assignedToName || '').includes(users.find(u => u.id === officerFilter)?.name));
       const isCo = Array.isArray(item.coAssignees) && item.coAssignees.includes(officerFilter);
       if (!isMain && !isCo) return false;
     }
@@ -118,7 +117,17 @@ export default function LeaderView({
       <DashboardOverview 
         cases={cases} 
         users={users} 
+        currentUser={currentUser}
+        onOpenDetails={onOpenDetails}
         onSelectOfficerFilter={(officerId) => setOfficerFilter(officerId)} 
+        onSelectStatusFilter={(status, onlyMine) => {
+          setStatusFilter(status);
+          if (onlyMine && currentUser?.id) {
+            setOfficerFilter(currentUser.id);
+          } else {
+            setOfficerFilter('all');
+          }
+        }}
       />
 
       {/* Search & Filter Bar */}

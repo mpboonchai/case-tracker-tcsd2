@@ -63,6 +63,8 @@ export default function WarrantModal({
   onClose,
   onSave,
   editingWarrant = null,
+  defaultCaseName = '',
+  defaultNoWarrant = false,
   cases = [],
   operations = [],
   warrants = [],
@@ -147,13 +149,15 @@ export default function WarrantModal({
       initializedKeyRef.current = null;
       return;
     }
-    const targetKey = editingWarrant ? (editingWarrant.id || 'editing') : 'new';
+    const targetKey = editingWarrant
+      ? (editingWarrant.id || 'editing')
+      : `new:${defaultCaseName}:${defaultNoWarrant ? 'nowar' : 'war'}`;
     if (initializedKeyRef.current === targetKey) {
       return;
     }
     initializedKeyRef.current = targetKey;
 
-    setStep(1);
+    setStep(editingWarrant ? 1 : (defaultNoWarrant ? 2 : 1));
     if (editingWarrant) {
       setFormData({
         ...EMPTY_WARRANT,
@@ -170,11 +174,15 @@ export default function WarrantModal({
     } else {
       setFormData({
         ...EMPTY_WARRANT,
+        caseName: defaultCaseName || '',
+        court: defaultNoWarrant ? '' : EMPTY_WARRANT.court,
+        issueDate: defaultNoWarrant ? '' : getTodayDMY(),
+        status: defaultNoWarrant ? 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)' : 'หลบหนี',
         assignedTo: users[0]?.id || ''
       });
       setLinksText('');
     }
-  }, [isOpen, editingWarrant?.id]);
+  }, [isOpen, editingWarrant?.id, defaultCaseName, defaultNoWarrant]);
 
   if (!isOpen) return null;
 
@@ -268,10 +276,14 @@ export default function WarrantModal({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">
-                {editingWarrant ? 'แก้ไขข้อมูลหมายจับ' : 'เพิ่มหมายจับใหม่'}
+                {editingWarrant
+                  ? 'แก้ไขข้อมูลผู้ต้องหา / หมายจับ'
+                  : formData.status === 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)'
+                    ? 'เพิ่มผู้ต้องสงสัย / ผู้ต้องหา (ยังไม่มีหมายจับ)'
+                    : 'เพิ่มหมายจับ / ผู้ต้องหาใหม่'}
               </h3>
               <p className="text-[11px] text-slate-400">
-                ขั้นตอนที่ {step}/2: {step === 1 ? 'ข้อมูลหมายจับ & คดีที่เชื่อมโยง' : 'ข้อมูลผู้ต้องหา & ที่อยู่'}
+                ขั้นตอนที่ {step}/2: {step === 1 ? 'ข้อมูลหมายจับ & คดีที่เชื่อมโยง (ข้ามได้ถ้ายังไม่มีหมาย)' : 'ข้อมูลผู้ต้องหา/ผู้ต้องสงสัย & ที่อยู่'}
               </p>
             </div>
           </div>
@@ -285,30 +297,64 @@ export default function WarrantModal({
         </div>
 
         {/* Stepper Indicator */}
-        <div className="px-5 py-2.5 bg-[#070D1E]/70 border-b border-blue-900/40 flex items-center gap-2 text-xs">
+        <div className="px-5 py-2.5 bg-[#070D1E]/70 border-b border-blue-900/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition ${
+                step === 1
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-blue-950/60 text-slate-300 hover:text-white'
+              }`}
+            >
+              <span>1. ข้อมูลหมายจับ</span>
+            </button>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition ${
+                step === 2
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-blue-950/60 text-slate-300 hover:text-white'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>2. ข้อมูลผู้ต้องหา</span>
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setStep(1)}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition ${
-              step === 1
-                ? 'bg-amber-500 text-slate-950'
-                : 'bg-blue-950/60 text-slate-300 hover:text-white'
+            onClick={() => {
+              const isCurrentlyNoWarrant = formData.status === 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)';
+              if (isCurrentlyNoWarrant) {
+                setFormData((prev) => ({
+                  ...prev,
+                  status: 'หลบหนี',
+                  court: prev.court || 'ศาลอาญา',
+                  issueDate: prev.issueDate || getTodayDMY()
+                }));
+              } else {
+                setFormData((prev) => ({
+                  ...prev,
+                  status: 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)',
+                  court: '',
+                  warrantNumber: '',
+                  issueDate: ''
+                }));
+                setStep(2);
+              }
+            }}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+              formData.status === 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)'
+                ? 'bg-purple-500/20 text-purple-200 border-purple-400/50'
+                : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:border-purple-400/50'
             }`}
           >
-            <span>1. ข้อมูลหมายจับ</span>
-          </button>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
-          <button
-            type="button"
-            onClick={() => setStep(2)}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition ${
-              step === 2
-                ? 'bg-amber-500 text-slate-950'
-                : 'bg-blue-950/60 text-slate-300 hover:text-white'
-            }`}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>2. ข้อมูลผู้ต้องหา</span>
+            {formData.status === 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)'
+              ? '✓ โหมดยังไม่มีหมายจับ (คลิกเพื่อใส่หมายจับ)'
+              : 'ยังไม่มีหมายจับ? คลิกที่นี่'}
           </button>
         </div>
 

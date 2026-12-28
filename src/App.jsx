@@ -446,9 +446,12 @@ export default function App() {
           <CaseOperationsView
             operations={operations}
             warrants={warrants}
+            cases={cases}
+            users={users}
             personnel={personnel}
             onSaveOperation={handleSaveOperation}
             onDeleteOperation={handleDeleteOperation}
+            onSaveWarrant={handleSaveWarrant}
             onJumpToArrestsCase={handleJumpToArrestsCase}
           />
         ) : activeView === 'personnel' ? (
