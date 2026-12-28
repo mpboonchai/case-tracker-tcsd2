@@ -25,11 +25,13 @@ import {
   Link as LinkIcon,
   LayoutGrid,
   List,
-  Presentation
+  Presentation,
+  UserPlus
 } from 'lucide-react';
 import { CASE_OPERATION_STATUSES } from '../data/initialData';
 import { formatThaiDate } from '../services/storage';
 import DateInput, { getTodayDMY, toDMY } from './DateInput';
+import WarrantModal from './WarrantModal';
 
 const STATUS_CONFIG = {
   'กำลังสืบสวน': {
@@ -65,9 +67,12 @@ const STATUS_CONFIG = {
 export default function CaseOperationsView({
   operations = [],
   warrants = [],
+  cases = [],
+  users = [],
   personnel = [],
   onSaveOperation,
   onDeleteOperation,
+  onSaveWarrant,
   onJumpToArrestsCase
 }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -79,6 +84,9 @@ export default function CaseOperationsView({
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingOp, setEditingOp] = useState(null);
   const [selectedDetailOp, setSelectedDetailOp] = useState(null);
+  const [isSuspectModalOpen, setIsSuspectModalOpen] = useState(false);
+  const [editingSuspect, setEditingSuspect] = useState(null);
+  const [suspectDefaultNoWarrant, setSuspectDefaultNoWarrant] = useState(true);
 
   // Form fields
   const [formData, setFormData] = useState({
@@ -1126,29 +1134,46 @@ export default function CaseOperationsView({
                   <h4 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
                     <Users className="w-4 h-4 text-cyan-400 shrink-0" />
                     <span>
-                      รายชื่อผู้ต้องหาและหมายจับในเคส "{activeDetailOp.caseName}" (
+                      รายชื่อผู้ต้องหา / ผู้ต้องสงสัยในเคส "{activeDetailOp.caseName}" (
                       {activeDetailOp.warrants.length} ราย)
                     </span>
                   </h4>
 
-                  {onJumpToArrestsCase && (
-                    <button
-                      onClick={() => {
-                        const targetCase = activeDetailOp.caseName;
-                        setSelectedDetailOp(null);
-                        onJumpToArrestsCase(targetCase);
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition cursor-pointer shrink-0"
-                    >
-                      <span>เปิดจัดการในหน้าการจับกุม (กรองเคสนี้)</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onSaveWarrant && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSuspect(null);
+                          setSuspectDefaultNoWarrant(true);
+                          setIsSuspectModalOpen(true);
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>+ เพิ่มผู้ต้องสงสัย (ยังไม่มีหมายจับได้)</span>
+                      </button>
+                    )}
+
+                    {onJumpToArrestsCase && (
+                      <button
+                        onClick={() => {
+                          const targetCase = activeDetailOp.caseName;
+                          setSelectedDetailOp(null);
+                          onJumpToArrestsCase(targetCase);
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition cursor-pointer"
+                      >
+                        <span>เปิดจัดการในหน้าการจับกุม (กรองเคสนี้)</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {activeDetailOp.warrants.length > 0 ? (
                   <div className="overflow-x-auto max-h-[45vh] overflow-y-auto">
-                    <table className="w-full min-w-[780px] text-left border-collapse text-xs">
+                    <table className="w-full min-w-[820px] text-left border-collapse text-xs">
                       <thead className="sticky top-0 z-10">
                         <tr className="border-b border-slate-800 text-slate-400 bg-slate-900">
                           <th className="py-2.5 px-3 w-12 text-center whitespace-nowrap">ลำดับ</th>
@@ -1156,13 +1181,17 @@ export default function CaseOperationsView({
                           <th className="py-2.5 px-3 min-w-[120px]">ตำแหน่ง/หน้าที่</th>
                           <th className="py-2.5 px-3 whitespace-nowrap">เลขบัตรประชาชน</th>
                           <th className="py-2.5 px-3 min-w-[140px]">หมายจับ / ศาล</th>
-                          <th className="py-2.5 px-3 whitespace-nowrap text-center">สถานะจับกุม</th>
-                          <th className="py-2.5 px-3 min-w-[170px]">วันที่จับกุม / สถานที่</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap text-center">สถานะ</th>
+                          <th className="py-2.5 px-3 min-w-[160px]">วันที่จับกุม / สถานที่</th>
+                          {onSaveWarrant && <th className="py-2.5 px-3 text-center whitespace-nowrap">จัดการ</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60">
                         {activeDetailOp.warrants.map((w, idx) => {
                           const isArrested = w.status === 'จับกุมแล้ว';
+                          const isPreWarrant =
+                            w.status === 'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)' ||
+                            (!w.warrantNumber && !isArrested);
                           const socialCount = Array.isArray(w.socialAccounts) ? w.socialAccounts.length : 0;
                           return (
                             <tr key={w.id || idx} className="hover:bg-slate-800/40 align-top">
@@ -1190,17 +1219,27 @@ export default function CaseOperationsView({
                                 {w.nationalId || '-'}
                               </td>
                               <td className="py-2.5 px-3 text-slate-300">
-                                <div className="whitespace-nowrap">ที่ {w.warrantNumber || '-'}</div>
-                                <div className="text-[11px] text-slate-500">
-                                  {w.court || ''}
-                                </div>
+                                {w.warrantNumber ? (
+                                  <>
+                                    <div className="whitespace-nowrap">ที่ {w.warrantNumber}</div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {w.court || ''}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="inline-block px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px] border border-slate-700">
+                                    ยังไม่มีหมายจับ
+                                  </span>
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-center whitespace-nowrap">
                                 <span
                                   className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                     isArrested
                                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                      : isPreWarrant
+                                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                                   }`}
                                 >
                                   {w.status || 'ยังไม่จับกุม'}
@@ -1216,10 +1255,28 @@ export default function CaseOperationsView({
                                       {w.arrestLocation || ''}
                                     </div>
                                   </div>
+                                ) : isPreWarrant ? (
+                                  <span className="text-purple-300/80 whitespace-nowrap">รอออกหมายจับ / สืบสวนขยายผล</span>
                                 ) : (
                                   <span className="text-slate-500 whitespace-nowrap">อยู่ระหว่างติดตามตัว</span>
                                 )}
                               </td>
+                              {onSaveWarrant && (
+                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingSuspect(w);
+                                      setSuspectDefaultNoWarrant(false);
+                                      setIsSuspectModalOpen(true);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white text-[11px] font-semibold border border-slate-700 transition cursor-pointer"
+                                    title="แก้ไขข้อมูลผู้ต้องหา / เพิ่มเลขหมายจับ"
+                                  >
+                                    แก้ไข / ใส่หมาย
+                                  </button>
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
@@ -1227,11 +1284,24 @@ export default function CaseOperationsView({
                     </table>
                   </div>
                 ) : (
-                  <div className="p-6 text-center text-xs text-slate-400">
-                    ยังไม่มีรายการหมายจับที่ระบุชื่อเคส "{activeDetailOp.caseName}" —
-                    สามารถไปที่เมนู <strong>การจับกุม</strong> แล้วเลือกชื่อเคสเป็น{' '}
-                    <strong className="text-indigo-300">"{activeDetailOp.caseName}"</strong>{' '}
-                    เพื่อเชื่อมโยงผู้ต้องหาเข้ากับเคสนี้ได้ทันที
+                  <div className="p-6 text-center text-xs text-slate-400 space-y-3">
+                    <div>
+                      ยังไม่มีรายการผู้ต้องหาหรือผู้ต้องสงสัยในเคส "{activeDetailOp.caseName}"
+                    </div>
+                    {onSaveWarrant && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSuspect(null);
+                          setSuspectDefaultNoWarrant(true);
+                          setIsSuspectModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>+ เพิ่มผู้ต้องสงสัย / ผู้ต้องหาเข้าเคสนี้ทันที</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1411,6 +1481,24 @@ export default function CaseOperationsView({
             </form>
           </div>
         </div>
+      )}
+
+      {onSaveWarrant && (
+        <WarrantModal
+          isOpen={isSuspectModalOpen}
+          onClose={() => {
+            setIsSuspectModalOpen(false);
+            setEditingSuspect(null);
+          }}
+          onSave={onSaveWarrant}
+          editingWarrant={editingSuspect}
+          defaultCaseName={activeDetailOp?.caseName || ''}
+          defaultNoWarrant={suspectDefaultNoWarrant}
+          cases={cases}
+          operations={operations}
+          warrants={warrants}
+          users={users}
+        />
       )}
     </div>
   );

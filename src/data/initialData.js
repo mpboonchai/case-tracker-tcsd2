@@ -247,6 +247,7 @@ export const TASK_CATEGORIES = [
 export const WARRANT_OWNER_OPTIONS = ['หมายจับภายใน', 'หมายจับภายนอก'];
 
 export const WARRANT_STATUS_OPTIONS = [
+  'ผู้ต้องสงสัย (ยังไม่มีหมายจับ)',
   'หลบหนี',
   'อยู่ระหว่างสืบสวนถิ่นที่อยู่',
   'จับกุมแล้ว',
