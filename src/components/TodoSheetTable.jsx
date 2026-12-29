@@ -14,10 +14,39 @@ import {
   FolderKanban,
   Layers,
   ChevronsDownUp,
-  ChevronsUpDown
+  ChevronsUpDown,
+  AlertTriangle,
+  Columns3
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { AGENCY_PRESETS } from '../data/initialData';
+import { AGENCY_PRESETS, TASK_CATEGORIES } from '../data/initialData';
+import { getDeadlineStatus } from '../services/storage';
+
+function parseRelatedText(val) {
+  if (!val) return '';
+  if (Array.isArray(val)) {
+    return val
+      .map((v) => (typeof v === 'object' && v !== null ? v.url || v.name || '' : String(v)))
+      .filter((s) => s && s !== '[]')
+      .join(', ');
+  }
+  const s = String(val).trim();
+  if (!s || s === '[]') return '';
+  if (s.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map((v) => (typeof v === 'object' && v !== null ? v.url || v.name || '' : String(v)))
+          .filter(Boolean)
+          .join(', ');
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return s;
+}
 
 // Helper to clean old JSON-encoded notes like '[{"text":"...","done":false}]' into readable multi-line text
 export function formatCleanNotes(rawNotes) {
@@ -118,6 +147,7 @@ export default function TodoSheetTable({
   const [isLightSheet, setIsLightSheet] = useState(true);
   const [sortOrder, setSortOrder] = useState('sheet_asc'); // 'sheet_asc' | 'newest_first'
   const [groupByCase, setGroupByCase] = useState(true);
+  const [showAllSheetCols, setShowAllSheetCols] = useState(true);
 
   // Track which Case Tabs are collapsed (key = caseGroupName -> boolean)
   const [collapsedGroups, setCollapsedGroups] = useState({});
@@ -151,10 +181,20 @@ export default function TodoSheetTable({
         createdAt: todayFormatted(),
         docNumber: '',
         targetAgency: '',
+        title: '',
         details: '',
         notes: '',
         channel: '',
         result: '',
+        category: 'งานสืบสวน',
+        assignedTo: currentUser?.id || '',
+        assignedToName: currentUser?.name || '',
+        status: '',
+        deadline: '',
+        priority: 'normal',
+        relatedFilesText: '',
+        relatedLinksText: '',
+        folderId: '',
         caseName: groupName === 'งานสืบสวนทั่วไป (ยังไม่ระบุเคส)' ? '' : groupName
       }
     );
@@ -279,20 +319,39 @@ export default function TodoSheetTable({
           : formatSheetDate(item.createdAt),
       docNumber: item.docNumber || '',
       targetAgency: item.targetAgency || '',
+      title: item.title || '',
       details: item.details || item.title || '',
       notes: formatCleanNotes(item.notes),
       channel: item.channel || '',
       result: item.result || '',
+      category: item.category || 'งานสืบสวน',
+      assignedTo: item.assignedTo || '',
+      assignedToName: item.assignedToName || '',
+      status: item.status || 'in_progress',
+      deadline: item.deadline || '',
+      priority: item.priority || 'normal',
+      relatedFilesText: parseRelatedText(item.relatedFiles),
+      relatedLinksText: parseRelatedText(item.relatedLinks),
+      folderId: item.folderId || '',
       caseName: item.caseName || item.title || ''
     });
   };
 
   const saveInlineEdit = async (item) => {
     if (!onSaveCase || isSavingRow) return;
+    const filesArr = String(editDraft.relatedFilesText || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const linksArr = String(editDraft.relatedLinksText || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     const updated = {
       ...item,
       caseName: (editDraft.caseName || '').trim(),
       title:
+        (editDraft.title || '').trim() ||
         (editDraft.caseName || '').trim() ||
         (editDraft.details || item.title || 'รายการขอข้อมูล')
           .split('\n')[0]
@@ -303,7 +362,16 @@ export default function TodoSheetTable({
       targetAgency: editDraft.targetAgency,
       notes: editDraft.notes,
       channel: editDraft.channel,
-      result: editDraft.result
+      result: editDraft.result,
+      category: editDraft.category || 'งานสืบสวน',
+      assignedTo: editDraft.assignedTo || item.assignedTo || '',
+      assignedToName: (editDraft.assignedToName || '').trim(),
+      status: editDraft.status || item.status || 'in_progress',
+      deadline: (editDraft.deadline || '').trim(),
+      priority: editDraft.priority || 'normal',
+      relatedFiles: filesArr,
+      relatedLinks: linksArr,
+      folderId: (editDraft.folderId || '').trim()
     };
     setIsSavingRow(true);
     try {
@@ -320,7 +388,8 @@ export default function TodoSheetTable({
     if (
       !draft.details.trim() &&
       !draft.targetAgency.trim() &&
-      !draft.docNumber.trim()
+      !draft.docNumber.trim() &&
+      !(draft.title || '').trim()
     ) {
       return;
     }
@@ -332,6 +401,7 @@ export default function TodoSheetTable({
         : (draft.caseName || '').trim();
 
     const firstLine = (
+      (draft.title || '').trim() ||
       effectiveCaseName ||
       draft.details ||
       draft.targetAgency ||
@@ -340,40 +410,52 @@ export default function TodoSheetTable({
       .split('\n')[0]
       .trim();
 
-    let status = 'in_progress';
-    if (
-      draft.check1_requested &&
-      draft.check2_received &&
-      draft.check3_verified
-    ) {
-      status = 'completed';
-    } else if (draft.check1_requested && !draft.check2_received) {
-      status = 'waiting_agency';
+    let status = draft.status || 'in_progress';
+    if (!draft.status) {
+      if (
+        draft.check1_requested &&
+        draft.check2_received &&
+        draft.check3_verified
+      ) {
+        status = 'completed';
+      } else if (draft.check1_requested && !draft.check2_received) {
+        status = 'waiting_agency';
+      }
     }
+
+    const filesArr = String(draft.relatedFilesText || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const linksArr = String(draft.relatedLinksText || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     const payload = {
       id: `case-${Date.now()}`,
       caseName: effectiveCaseName,
       title: firstLine,
       details: draft.details.trim() || firstLine,
-      category: 'งานสืบสวน',
+      category: draft.category || 'งานสืบสวน',
       createdAt: draft.createdAt || todayFormatted(),
       docNumber: draft.docNumber.trim(),
       targetAgency: draft.targetAgency.trim(),
       notes: draft.notes.trim(),
       channel: draft.channel.trim(),
       result: draft.result.trim(),
-      assignedTo: currentUser?.id || 'usr-masteradmin',
-      assignedToName: currentUser?.name || 'ทีมงาน',
+      assignedTo: draft.assignedTo || currentUser?.id || 'usr-masteradmin',
+      assignedToName: (draft.assignedToName || '').trim() || currentUser?.name || 'ทีมงาน',
       coAssignees: [],
-      priority: 'normal',
+      priority: draft.priority || 'normal',
+      deadline: (draft.deadline || '').trim(),
       status,
       check1_requested: !!draft.check1_requested,
       check2_received: !!draft.check2_received,
       check3_verified: !!draft.check3_verified,
-      relatedFiles: [],
-      relatedLinks: '[]',
-      folderId: '',
+      relatedFiles: filesArr,
+      relatedLinks: linksArr,
+      folderId: (draft.folderId || '').trim(),
       history: []
     };
 
@@ -392,10 +474,15 @@ export default function TodoSheetTable({
         check3_verified: false,
         docNumber: nextNo,
         targetAgency: '',
+        title: '',
         details: '',
         notes: '',
         channel: '',
-        result: ''
+        result: '',
+        deadline: '',
+        relatedFilesText: '',
+        relatedLinksText: '',
+        folderId: ''
       });
     } finally {
       setIsSavingRow(false);
@@ -415,6 +502,10 @@ export default function TodoSheetTable({
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/30 font-bold">
             <span className="w-2.5 h-2.5 rounded-sm bg-red-600 inline-block" />
             <span>ตัวอักษรสีแดง = ได้รับแล้ว แต่ยังไม่ได้ดูไฟล์!</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-950/60 text-red-200 border-2 border-red-500 shadow-[0_0_10px_rgba(239,68,68,0.65)] font-bold">
+            <AlertTriangle className="w-3 h-3 text-red-400" />
+            <span>กรอบแดงเรืองแสง = เกินกำหนด!</span>
           </span>
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
             <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600 inline-block" />
@@ -468,6 +559,20 @@ export default function TodoSheetTable({
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowAllSheetCols((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition cursor-pointer font-semibold ${
+              showAllSheetCols
+                ? 'bg-emerald-600 text-white border-emerald-400'
+                : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+            }`}
+            title="สลับแสดงคอลัมน์ครบทุกช่องเหมือน Google Sheet"
+          >
+            <Columns3 className="w-3.5 h-3.5" />
+            <span>{showAllSheetCols ? 'คอลัมน์ครบ (Google Sheet)' : 'คอลัมน์แบบย่อ'}</span>
+          </button>
 
           <button
             type="button"
@@ -622,6 +727,37 @@ export default function TodoSheetTable({
                         <th className="py-2.5 px-3 text-center border-r border-emerald-600/50 min-w-[260px] whitespace-nowrap">
                           ผล
                         </th>
+                        {showAllSheetCols && (
+                          <>
+                            <th className="py-2.5 px-3 text-left border-r border-emerald-600/50 min-w-[180px] whitespace-nowrap">
+                              หัวข้องาน
+                            </th>
+                            <th className="py-2.5 px-2.5 text-center border-r border-emerald-600/50 w-32 whitespace-nowrap">
+                              ประเภทคดี
+                            </th>
+                            <th className="py-2.5 px-3 text-left border-r border-emerald-600/50 min-w-[160px] whitespace-nowrap">
+                              ผู้รับผิดชอบ
+                            </th>
+                            <th className="py-2.5 px-2.5 text-center border-r border-emerald-600/50 w-32 whitespace-nowrap">
+                              สถานะ
+                            </th>
+                            <th className="py-2.5 px-2.5 text-center border-r border-emerald-600/50 w-32 whitespace-nowrap">
+                              กำหนดส่ง
+                            </th>
+                            <th className="py-2.5 px-2.5 text-center border-r border-emerald-600/50 w-24 whitespace-nowrap">
+                              ความสำคัญ
+                            </th>
+                            <th className="py-2.5 px-3 text-left border-r border-emerald-600/50 min-w-[180px] whitespace-nowrap">
+                              ไฟล์ที่เกี่ยวข้อง
+                            </th>
+                            <th className="py-2.5 px-3 text-left border-r border-emerald-600/50 min-w-[180px] whitespace-nowrap">
+                              ลิงก์ที่เกี่ยวข้อง
+                            </th>
+                            <th className="py-2.5 px-2.5 text-center border-r border-emerald-600/50 w-32 whitespace-nowrap">
+                              Folder ID
+                            </th>
+                          </>
+                        )}
                         <th className="py-2.5 px-2 text-center w-20 whitespace-nowrap">
                           จัดการ
                         </th>
@@ -643,6 +779,11 @@ export default function TodoSheetTable({
                         const isRedAlert = cReceived && !cVerified;
                         const isWaitingBlue = !cReceived && cRequested;
                         const isGreenDone = cReceived && cVerified;
+                        const deadlineInfo = getDeadlineStatus(item.deadline);
+                        const isOverdue =
+                          !isGreenDone &&
+                          item.status !== 'completed' &&
+                          deadlineInfo.type === 'overdue';
 
                         let rowBgClass = '';
                         let textColorClass = '';
@@ -690,6 +831,12 @@ export default function TodoSheetTable({
                               'bg-emerald-600 border-emerald-500 text-white';
                           }
                         }
+
+                        const overdueRowClass = isOverdue
+                          ? isLightSheet
+                            ? 'ring-2 ring-inset ring-red-600 shadow-[inset_0_0_14px_rgba(220,38,38,0.45),0_0_14px_rgba(239,68,68,0.45)] bg-red-50/95 hover:bg-red-100/95'
+                            : 'ring-2 ring-inset ring-red-500 shadow-[inset_0_0_16px_rgba(239,68,68,0.5),0_0_18px_rgba(239,68,68,0.55)] bg-red-950/45 hover:bg-red-950/60'
+                          : '';
 
                         const uncheckedBorderClass = isRedAlert
                           ? 'border-red-600 bg-transparent'
@@ -885,6 +1032,107 @@ export default function TodoSheetTable({
                                 />
                               </td>
 
+                              {showAllSheetCols && (
+                                <>
+                                  {/* หัวข้องาน */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <input
+                                      type="text"
+                                      value={editDraft.title}
+                                      onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
+                                      placeholder="หัวข้องาน"
+                                      className="w-full px-2 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    />
+                                  </td>
+                                  {/* ประเภทคดี */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <select
+                                      value={editDraft.category}
+                                      onChange={(e) => setEditDraft({ ...editDraft, category: e.target.value })}
+                                      className="w-full px-1.5 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    >
+                                      {TASK_CATEGORIES.map((cat) => (
+                                        <option key={cat} value={cat}>{cat}</option>
+                                      ))}
+                                    </select>
+                                  </td>
+                                  {/* ผู้รับผิดชอบ */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <input
+                                      type="text"
+                                      value={editDraft.assignedToName}
+                                      onChange={(e) => setEditDraft({ ...editDraft, assignedToName: e.target.value })}
+                                      placeholder="ผู้รับผิดชอบ"
+                                      className="w-full px-2 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    />
+                                  </td>
+                                  {/* สถานะ */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <select
+                                      value={editDraft.status}
+                                      onChange={(e) => setEditDraft({ ...editDraft, status: e.target.value })}
+                                      className="w-full px-1.5 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    >
+                                      <option value="in_progress">กำลังดำเนินการ</option>
+                                      <option value="waiting_agency">รอผลหน่วยงาน</option>
+                                      <option value="completed">เสร็จสิ้น</option>
+                                    </select>
+                                  </td>
+                                  {/* กำหนดส่ง */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <input
+                                      type="text"
+                                      value={editDraft.deadline}
+                                      onChange={(e) => setEditDraft({ ...editDraft, deadline: e.target.value })}
+                                      placeholder="DD/MM/YYYY"
+                                      className="w-full px-1.5 py-1 rounded border border-indigo-400 text-xs text-center bg-white text-slate-900"
+                                    />
+                                  </td>
+                                  {/* ความสำคัญ */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <select
+                                      value={editDraft.priority}
+                                      onChange={(e) => setEditDraft({ ...editDraft, priority: e.target.value })}
+                                      className="w-full px-1.5 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    >
+                                      <option value="normal">ปกติ</option>
+                                      <option value="high">สำคัญ</option>
+                                      <option value="urgent">ด่วนที่สุด</option>
+                                    </select>
+                                  </td>
+                                  {/* ไฟล์ที่เกี่ยวข้อง */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <textarea
+                                      rows={2}
+                                      value={editDraft.relatedFilesText}
+                                      onChange={(e) => setEditDraft({ ...editDraft, relatedFilesText: e.target.value })}
+                                      placeholder="ลิงก์/ชื่อไฟล์ (คั่นด้วย ,)"
+                                      className="w-full px-2 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    />
+                                  </td>
+                                  {/* ลิงก์ที่เกี่ยวข้อง */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <textarea
+                                      rows={2}
+                                      value={editDraft.relatedLinksText}
+                                      onChange={(e) => setEditDraft({ ...editDraft, relatedLinksText: e.target.value })}
+                                      placeholder="URL ที่เกี่ยวข้อง (คั่นด้วย ,)"
+                                      className="w-full px-2 py-1 rounded border border-indigo-400 text-xs bg-white text-slate-900"
+                                    />
+                                  </td>
+                                  {/* Folder ID */}
+                                  <td className="p-1.5 border-r border-slate-300/60">
+                                    <input
+                                      type="text"
+                                      value={editDraft.folderId}
+                                      onChange={(e) => setEditDraft({ ...editDraft, folderId: e.target.value })}
+                                      placeholder="Google Drive Folder ID"
+                                      className="w-full px-1.5 py-1 rounded border border-indigo-400 text-xs font-mono bg-white text-slate-900"
+                                    />
+                                  </td>
+                                </>
+                              )}
+
                               {/* ปุ่มบันทึก/ยกเลิก */}
                               <td className="p-1.5 text-center whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
@@ -914,8 +1162,8 @@ export default function TodoSheetTable({
                           <tr
                             key={item.id}
                             onDoubleClick={() => startInlineEdit(item)}
-                            className={`transition align-middle ${rowBgClass} ${textColorClass}`}
-                            title="ดับเบิลคลิกที่แถวเพื่อแก้ไขข้อมูลในตารางทันที"
+                            className={`transition align-middle ${rowBgClass} ${textColorClass} ${overdueRowClass}`}
+                            title={isOverdue ? `⚠️ เกินกำหนด (${deadlineInfo.text}) — ดับเบิลคลิกเพื่อแก้ไข` : 'ดับเบิลคลิกที่แถวเพื่อแก้ไขข้อมูลในตารางทันที'}
                           >
                             {/* 1. ขอแล้ว (ซ้ายสุด) */}
                             <td
@@ -1040,6 +1288,14 @@ export default function TodoSheetTable({
                                   : 'border-slate-800'
                               }`}
                             >
+                              {isOverdue && (
+                                <div className="mb-1">
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold shadow-[0_0_8px_rgba(239,68,68,0.8)]">
+                                    <AlertTriangle className="w-2.5 h-2.5" />
+                                    {deadlineInfo.text}
+                                  </span>
+                                </div>
+                              )}
                               {renderTextWithLinks(
                                 mainDataText,
                                 isRedAlert,
@@ -1077,8 +1333,86 @@ export default function TodoSheetTable({
                                   : 'border-slate-800'
                               }`}
                             >
-                              {item.result || '-'}
+                              {renderTextWithLinks(
+                                item.result || '',
+                                isRedAlert,
+                                isLightSheet
+                              )}
                             </td>
+
+                            {showAllSheetCols && (
+                              <>
+                                {/* หัวข้องาน */}
+                                <td className={`py-2 px-2.5 text-left border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.title || '-'}
+                                </td>
+                                {/* ประเภทคดี */}
+                                <td className={`py-2 px-2 text-center whitespace-nowrap border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.category || 'งานสืบสวน'}
+                                </td>
+                                {/* ผู้รับผิดชอบ */}
+                                <td className={`py-2 px-2.5 text-left border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.assignedToName || users.find((u) => u.id === item.assignedTo)?.name || '-'}
+                                </td>
+                                {/* สถานะ */}
+                                <td className={`py-2 px-2 text-center whitespace-nowrap border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.status === 'completed'
+                                    ? 'เสร็จสิ้น'
+                                    : item.status === 'waiting_agency'
+                                    ? 'รอผลหน่วยงาน'
+                                    : 'กำลังดำเนินการ'}
+                                </td>
+                                {/* กำหนดส่ง */}
+                                <td className={`py-2 px-2 text-center whitespace-nowrap font-mono border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.deadline ? (
+                                    <div className="space-y-0.5">
+                                      <div className={isOverdue ? 'text-red-600 font-bold' : ''}>
+                                        {formatSheetDate(item.deadline)}
+                                      </div>
+                                      {isOverdue && (
+                                        <div className="text-[10px] font-bold text-red-500">
+                                          {deadlineInfo.text}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    '-'
+                                  )}
+                                </td>
+                                {/* ความสำคัญ */}
+                                <td className={`py-2 px-2 text-center whitespace-nowrap border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.priority === 'urgent'
+                                    ? 'ด่วนที่สุด'
+                                    : item.priority === 'high'
+                                    ? 'สำคัญ'
+                                    : 'ปกติ'}
+                                </td>
+                                {/* ไฟล์ที่เกี่ยวข้อง */}
+                                <td className={`py-2 px-2.5 text-left break-words border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {renderTextWithLinks(parseRelatedText(item.relatedFiles), isRedAlert, isLightSheet)}
+                                </td>
+                                {/* ลิงก์ที่เกี่ยวข้อง */}
+                                <td className={`py-2 px-2.5 text-left break-words border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {renderTextWithLinks(parseRelatedText(item.relatedLinks), isRedAlert, isLightSheet)}
+                                </td>
+                                {/* Folder ID */}
+                                <td className={`py-2 px-2 text-center font-mono border-r ${isLightSheet ? 'border-slate-300/70' : 'border-slate-800'}`}>
+                                  {item.folderId ? (
+                                    <a
+                                      href={`https://drive.google.com/drive/folders/${item.folderId}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="underline text-blue-600 hover:text-blue-800 text-[11px]"
+                                    >
+                                      {item.folderId.slice(0, 10)}…
+                                    </a>
+                                  ) : (
+                                    '-'
+                                  )}
+                                </td>
+                              </>
+                            )}
 
                             {/* 11. จัดการ */}
                             <td className="py-1.5 px-2 text-center whitespace-nowrap">
@@ -1271,6 +1605,108 @@ export default function TodoSheetTable({
                             className="w-full min-w-[240px] px-2.5 py-1.5 rounded border border-emerald-600/50 text-xs bg-white text-slate-900 resize-y leading-snug"
                           />
                         </td>
+
+                        {showAllSheetCols && (
+                          <>
+                            {/* หัวข้องาน */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <input
+                                type="text"
+                                value={draft.title || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { title: e.target.value })}
+                                placeholder="หัวข้องาน"
+                                className="w-full px-2 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              />
+                            </td>
+                            {/* ประเภทคดี */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <select
+                                value={draft.category || 'งานสืบสวน'}
+                                onChange={(e) => updateDraftForGroup(groupName, { category: e.target.value })}
+                                className="w-full px-1.5 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              >
+                                {TASK_CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>{cat}</option>
+                                ))}
+                              </select>
+                            </td>
+                            {/* ผู้รับผิดชอบ */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <input
+                                type="text"
+                                value={draft.assignedToName || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { assignedToName: e.target.value })}
+                                placeholder="ผู้รับผิดชอบ"
+                                className="w-full px-2 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              />
+                            </td>
+                            {/* สถานะ */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <select
+                                value={draft.status || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { status: e.target.value })}
+                                className="w-full px-1.5 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              >
+                                <option value="">อัตโนมัติตามช่องติ๊ก</option>
+                                <option value="in_progress">กำลังดำเนินการ</option>
+                                <option value="waiting_agency">รอผลหน่วยงาน</option>
+                                <option value="completed">เสร็จสิ้น</option>
+                              </select>
+                            </td>
+                            {/* กำหนดส่ง */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <input
+                                type="text"
+                                value={draft.deadline || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { deadline: e.target.value })}
+                                placeholder="DD/MM/YYYY"
+                                className="w-full px-1.5 py-1 rounded border border-emerald-600/50 text-xs text-center bg-white text-slate-900"
+                              />
+                            </td>
+                            {/* ความสำคัญ */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <select
+                                value={draft.priority || 'normal'}
+                                onChange={(e) => updateDraftForGroup(groupName, { priority: e.target.value })}
+                                className="w-full px-1.5 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              >
+                                <option value="normal">ปกติ</option>
+                                <option value="high">สำคัญ</option>
+                                <option value="urgent">ด่วนที่สุด</option>
+                              </select>
+                            </td>
+                            {/* ไฟล์ที่เกี่ยวข้อง */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <input
+                                type="text"
+                                value={draft.relatedFilesText || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { relatedFilesText: e.target.value })}
+                                placeholder="ไฟล์ที่เกี่ยวข้อง"
+                                className="w-full px-2 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              />
+                            </td>
+                            {/* ลิงก์ที่เกี่ยวข้อง */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <input
+                                type="text"
+                                value={draft.relatedLinksText || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { relatedLinksText: e.target.value })}
+                                placeholder="URL ที่เกี่ยวข้อง"
+                                className="w-full px-2 py-1 rounded border border-emerald-600/50 text-xs bg-white text-slate-900"
+                              />
+                            </td>
+                            {/* Folder ID */}
+                            <td className="p-1.5 border-r border-slate-300/60">
+                              <input
+                                type="text"
+                                value={draft.folderId || ''}
+                                onChange={(e) => updateDraftForGroup(groupName, { folderId: e.target.value })}
+                                placeholder="Folder ID"
+                                className="w-full px-1.5 py-1 rounded border border-emerald-600/50 text-xs font-mono bg-white text-slate-900"
+                              />
+                            </td>
+                          </>
+                        )}
 
                         {/* ปุ่มเพิ่มต่อท้าย */}
                         <td className="p-1.5 text-center">
