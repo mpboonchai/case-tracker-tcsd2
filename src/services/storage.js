@@ -679,12 +679,24 @@ const updateCollectionItem = async (storageKey, endpoint, id, patch) => {
       if (Array.isArray(json.items)) {
         safeSetLocalStorage(storageKey, json.items);
       }
+      if (Array.isArray(json.updatedCases)) {
+        safeSetLocalStorage(STORAGE_KEYS.CASES, json.updatedCases);
+      }
+      if (Array.isArray(json.updatedOperations)) {
+        safeSetLocalStorage(STORAGE_KEYS.OPERATIONS, json.updatedOperations);
+      }
+      if (Array.isArray(json.updatedWarrants)) {
+        safeSetLocalStorage(STORAGE_KEYS.WARRANTS, json.updatedWarrants);
+      }
       const synced = json.googleSheetSynced !== false;
       return {
         ok: true,
         synced,
         error: synced ? null : (json.gasError || 'Google Sheet sync failed'),
         items: Array.isArray(json.items) ? json.items : null,
+        updatedCases: Array.isArray(json.updatedCases) ? json.updatedCases : null,
+        updatedOperations: Array.isArray(json.updatedOperations) ? json.updatedOperations : null,
+        updatedWarrants: Array.isArray(json.updatedWarrants) ? json.updatedWarrants : null,
       };
     } catch (err) {
       console.warn(`Could not update ${endpoint} item on server:`, err.message);

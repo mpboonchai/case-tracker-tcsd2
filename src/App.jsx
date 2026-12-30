@@ -207,6 +207,15 @@ export default function App() {
       if (res && Array.isArray(res.items) && typeof onItems === 'function') {
         onItems(res.items);
       }
+      if (res && Array.isArray(res.updatedCases)) {
+        updateCasesState(res.updatedCases);
+      }
+      if (res && Array.isArray(res.updatedOperations)) {
+        updateOperationsState(res.updatedOperations);
+      }
+      if (res && Array.isArray(res.updatedWarrants)) {
+        updateWarrantsState(res.updatedWarrants);
+      }
       if (res && (res.ok === false || res.synced === false)) {
         failedSyncCollectionRef.current = collectionName;
         setCaseSyncError(res.error || 'ไม่สามารถซิงค์ข้อมูลลง Google Sheet ได้');
@@ -336,11 +345,37 @@ export default function App() {
     const id = personData.id || `per-${Date.now()}`;
     const record = { ...personData, id };
     const current = personnelRef.current;
-    const exists = current.some(p => p.id === id);
+    const oldPerson = current.find(p => p.id === id);
+    const exists = !!oldPerson;
     const updated = exists
       ? current.map(p => (p.id === id ? record : p))
       : [...current, record];
     updatePersonnelState(updated);
+
+    if (oldPerson) {
+      const oldFullKey = `${oldPerson.firstName || ''}${oldPerson.lastName || ''}`.replace(/\s+/g, '');
+      const newFullName = `${record.rank || record.prefix || ''}${record.firstName || ''} ${record.lastName || ''}`.trim();
+      if (oldFullKey && newFullName) {
+        const nextUsers = users.map(u => {
+          const uNorm = String(u.name || '').replace(/\s+/g, '');
+          if (u.id === id || (oldFullKey && uNorm.includes(oldFullKey))) {
+            return { ...u, name: newFullName, rank: record.positionDetail || record.position || u.rank };
+          }
+          return u;
+        });
+        setUsers(nextUsers);
+        saveUsers(nextUsers);
+        if (currentUser) {
+          const curNorm = String(currentUser.name || '').replace(/\s+/g, '');
+          if (currentUser.id === id || curNorm.includes(oldFullKey)) {
+            const nextCur = { ...currentUser, name: newFullName, rank: record.positionDetail || record.position || currentUser.rank };
+            setCurrentUserState(nextCur);
+            setCurrentUser(nextCur);
+          }
+        }
+      }
+    }
+
     await runCaseSyncOp(
       () => (exists ? updatePersonnelItem(id, record) : createPersonnelItem(record)),
       'personnel',
