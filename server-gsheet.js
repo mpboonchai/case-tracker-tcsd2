@@ -452,6 +452,12 @@ export async function pushCollectionToGas(collection, items, personnel = []) {
   return task;
 }
 
+export async function waitForPendingPushes() {
+  const pending = Array.from(pushQueues.values());
+  if (pending.length === 0) return;
+  await Promise.allSettled(pending);
+}
+
 function findPersonnelIdByName(personnel, prefix, firstName, lastName, fullNameStr) {
   if (!Array.isArray(personnel) || personnel.length === 0) return '';
   if (firstName) {
@@ -533,9 +539,9 @@ function fromSheetWarrants(rows, personnel = [], existingWarrants = []) {
         arrestRecordFileUrl: r['ไฟล์บันทึกจับกุม'] !== undefined ? r['ไฟล์บันทึกจับกุม'] : (existing?.arrestRecordFileUrl || ''),
         interrogationFileUrl: r['ไฟล์การซักถาม'] !== undefined ? r['ไฟล์การซักถาม'] : (existing?.interrogationFileUrl || ''),
         status: r['สถานะ'] || 'หลบหนี',
-        relatedFiles: r['ไฟล์เอกสารแนบ']
-          ? String(r['ไฟล์เอกสารแนบ']).split(',').map((s) => s.trim()).filter(Boolean)
-          : existing?.relatedFiles || [],
+        relatedFiles: r['ไฟล์เอกสารแนบ'] !== undefined
+          ? String(r['ไฟล์เอกสารแนบ'] || '').split(',').map((s) => s.trim()).filter(Boolean)
+          : (existing?.relatedFiles || []),
         photoArrest: normalizeImageUrl(r['ภาพถ่ายขณะจับกุม']),
         photoFront: normalizeImageUrl(r['ภาพด้านหน้า']),
         photoBack: normalizeImageUrl(r['ภาพด้านหลัง']),
@@ -559,7 +565,12 @@ function fromSheetWarrants(rows, personnel = [], existingWarrants = []) {
         recordDistrict: r['อำเภอ/เขต3'] || '',
         recordProvince: r['จังหวัด3'] || '',
         forceMajeure: r['เหตุสุดวิสัย'] || '',
-        arrestingOfficers: arrestingOfficers.length > 0 ? arrestingOfficers : existing?.arrestingOfficers || [],
+        arrestingOfficers:
+          r['จำนวนเจ้าหน้าที่ชุดจับกุม'] !== undefined
+            ? (arrestingOfficers.length > 0 || Number(r['จำนวนเจ้าหน้าที่ชุดจับกุม']) === 0
+                ? arrestingOfficers
+                : (existing?.arrestingOfficers || []))
+            : (arrestingOfficers.length > 0 ? arrestingOfficers : (existing?.arrestingOfficers || [])),
         handoverOfficer: r['ผู้ที่นำตัวไปส่ง'] || '',
         handoverLocation: r['สถานที่นำไปส่ง'] || '',
         notifierId,
@@ -590,6 +601,53 @@ function fromSheetWarrants(rows, personnel = [], existingWarrants = []) {
     });
 }
 
+function fromSheetPersonnel(rows, existingPersonnel = []) {
+  if (!Array.isArray(rows)) return null;
+  return rows
+    .filter((r) => (r['ชื่อ'] || '').trim() || (r['ID'] || '').trim())
+    .map((r, idx) => {
+      const rawId = String(r['ID'] || '').trim();
+      const firstName = String(r['ชื่อ'] || '').trim();
+      const lastName = String(r['สกุล'] || '').trim();
+      const existing = existingPersonnel.find(
+        (p) =>
+          (rawId && (p.id === rawId || String(p.sheetId || '').trim() === rawId)) ||
+          (firstName &&
+            (p.firstName || '').trim() === firstName &&
+            (!lastName || (p.lastName || '').trim() === lastName))
+      );
+      const id = existing?.id || (rawId ? (rawId.startsWith('per-') ? rawId : `per-sheet-${idx + 1}-${rawId}`) : `per-${Date.now()}-${idx}`);
+      const rank = String(r['ยศ'] || existing?.rank || existing?.prefix || '').trim();
+      const position = String(r['ตำแหน่ง'] || '').trim();
+      return {
+        ...(existing || {}),
+        id,
+        sheetId: rawId || existing?.sheetId || id,
+        gender: r['เพศ'] !== undefined ? String(r['เพศ'] || '').trim() : (existing?.gender || 'ชาย'),
+        prefix: rank,
+        rank,
+        firstName,
+        lastName,
+        rankEn: r['ยศภาษาอังกฤษ'] !== undefined ? String(r['ยศภาษาอังกฤษ'] || '').trim() : (existing?.rankEn || ''),
+        firstNameEn: r['ชื่อภาษาอังกฤษ'] !== undefined ? String(r['ชื่อภาษาอังกฤษ'] || '').trim() : (existing?.firstNameEn || ''),
+        lastNameEn: r['นามสกุลภาษาอังกฤษ'] !== undefined ? String(r['นามสกุลภาษาอังกฤษ'] || '').trim() : (existing?.lastNameEn || ''),
+        position: position || existing?.position || '',
+        positionDetail: position,
+        division: existing?.division || 'ชป.2',
+        nationalId: r['เลขประจำตัวประชาชน'] !== undefined ? String(r['เลขประจำตัวประชาชน'] || '').trim() : (existing?.nationalId || ''),
+        dob: r['วันเกิด'] !== undefined ? String(r['วันเกิด'] || '').trim() : (existing?.dob || ''),
+        phone: r['เบอร์โทรศัพท์'] !== undefined ? String(r['เบอร์โทรศัพท์'] || '').trim() : (existing?.phone || ''),
+        shirtSize: r['ไซส์เสื้อ'] !== undefined ? String(r['ไซส์เสื้อ'] || '').trim() : (existing?.shirtSize || ''),
+        bloodType: r['หมู่โลหิต'] !== undefined ? String(r['หมู่โลหิต'] || '').trim() : (existing?.bloodType || ''),
+        bank: r['ธนาคาร'] !== undefined ? String(r['ธนาคาร'] || '').trim() : (existing?.bank || ''),
+        bankAccount: r['เลขบัญชี'] !== undefined ? String(r['เลขบัญชี'] || '').trim() : (existing?.bankAccount || ''),
+        qrCodeUrl: r['QR CODE'] !== undefined ? normalizeImageUrl(r['QR CODE']) || String(r['QR CODE'] || '').trim() : (existing?.qrCodeUrl || ''),
+        photoUrl: r['ลิงก์รูปภาพ'] !== undefined ? normalizeImageUrl(r['ลิงก์รูปภาพ']) || String(r['ลิงก์รูปภาพ'] || '').trim() : (existing?.photoUrl || ''),
+        status: existing?.status || 'ปฏิบัติหน้าที่',
+      };
+    });
+}
+
 function fromSheetOperations(rows, personnel = [], existingOps = []) {
   if (!Array.isArray(rows)) return null;
   return rows
@@ -603,20 +661,21 @@ function fromSheetOperations(rows, personnel = [], existingOps = []) {
           (o.caseName || '').trim().toLowerCase() === String(r['ชื่อเคส'] || '').trim().toLowerCase()
       );
       const id = existing?.id || (rawId ? (rawId.startsWith('op-') ? rawId : `op-${rawId}`) : `op-${Date.now()}`);
-      const leadOfficerId =
-        findPersonnelIdByName(personnel, '', '', '', r['หัวหน้าชุดรับผิดชอบ']) ||
-        existing?.leadOfficerId ||
-        '';
+      const hasLeadCol = r['หัวหน้าชุดรับผิดชอบ'] !== undefined;
+      const leadRaw = hasLeadCol ? String(r['หัวหน้าชุดรับผิดชอบ'] || '').trim() : '';
+      const leadOfficerId = hasLeadCol
+        ? (leadRaw ? (findPersonnelIdByName(personnel, '', '', '', leadRaw) || existing?.leadOfficerId || '') : '')
+        : (existing?.leadOfficerId || '');
       return {
         ...(existing || {}),
         id,
-        caseCode: r['รหัสเคส'] || existing?.caseCode || '',
+        caseCode: r['รหัสเคส'] !== undefined ? String(r['รหัสเคส'] || '').trim() : (existing?.caseCode || ''),
         caseName: r['ชื่อเคส'] || '',
         status: r['สถานะเคส'] || 'กำลังสืบสวน',
         details: r['รายละเอียดเคส'] || '',
         additionalNotes: r['รายละเอียดเพิ่มเติม/การขยายผล'] || '',
         leadOfficerId,
-        leadOfficerName: r['หัวหน้าชุดรับผิดชอบ'] || existing?.leadOfficerName || '',
+        leadOfficerName: hasLeadCol ? leadRaw : (existing?.leadOfficerName || ''),
         startDate: r['วันที่เปิดเคส'] || '',
         driveFolderUrl: r['ลิงก์โฟลเดอร์ Drive'] || '',
         relatedLinks: r['ลิงก์ที่เกี่ยวข้อง'] || '',
@@ -719,18 +778,23 @@ export async function pullAllFromGas({ cases = [], personnel = [], warrants = []
     const data = await res.json();
     if (!data.success) return { success: false, error: data.error };
 
+    const mappedPersonnel = Array.isArray(data.personnel)
+      ? fromSheetPersonnel(data.personnel, personnel)
+      : null;
+    const effectivePersonnel = mappedPersonnel || personnel;
     const mappedCases = Array.isArray(data.cases)
       ? fromSheetCases(data.cases, cases)
       : null;
     const mappedWarrants = Array.isArray(data.warrants)
-      ? fromSheetWarrants(data.warrants, personnel, warrants)
+      ? fromSheetWarrants(data.warrants, effectivePersonnel, warrants)
       : null;
     const mappedOperations = Array.isArray(data.operations)
-      ? fromSheetOperations(data.operations, personnel, operations)
+      ? fromSheetOperations(data.operations, effectivePersonnel, operations)
       : null;
 
     return {
       success: true,
+      personnel: mappedPersonnel,
       cases: mappedCases,
       warrants: mappedWarrants,
       operations: mappedOperations,

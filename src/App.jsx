@@ -21,10 +21,19 @@ import {
   getSettings,
   getPersonnel,
   savePersonnel,
+  createPersonnelItem,
+  updatePersonnelItem,
+  deletePersonnelItem,
   getWarrants,
   saveWarrants,
+  createWarrantItem,
+  updateWarrantItem,
+  deleteWarrantItem,
   getOperations,
-  saveOperations
+  saveOperations,
+  createOperationItem,
+  updateOperationItem,
+  deleteOperationItem
 } from './services/storage';
 
 export default function App() {
@@ -33,17 +42,34 @@ export default function App() {
   const [cases, setCases] = useState([]);
   const casesRef = useRef([]);
   const [isSyncingCases, setIsSyncingCases] = useState(false);
+  const pendingSyncCountRef = useRef(0);
   const isSyncingCasesRef = useRef(false);
   const [caseSyncError, setCaseSyncError] = useState('');
+  const failedSyncCollectionRef = useRef(null);
   const [personnel, setPersonnel] = useState([]);
+  const personnelRef = useRef([]);
   const [warrants, setWarrants] = useState([]);
+  const warrantsRef = useRef([]);
   const [operations, setOperations] = useState([]);
+  const operationsRef = useRef([]);
   const [selectedArrestCaseFilter, setSelectedArrestCaseFilter] = useState('all');
   const [isLoading, setIsLoading] = useState(true);
 
   const updateCasesState = (nextCases) => {
     casesRef.current = nextCases;
     setCases(nextCases);
+  };
+  const updatePersonnelState = (nextPersonnel) => {
+    personnelRef.current = nextPersonnel;
+    setPersonnel(nextPersonnel);
+  };
+  const updateWarrantsState = (nextWarrants) => {
+    warrantsRef.current = nextWarrants;
+    setWarrants(nextWarrants);
+  };
+  const updateOperationsState = (nextOperations) => {
+    operationsRef.current = nextOperations;
+    setOperations(nextOperations);
   };
   
   // Views: 'leader', 'member', 'operations', 'personnel', 'arrests'
@@ -70,9 +96,9 @@ export default function App() {
           getOperations()
         ]);
         updateCasesState(loadedCases);
-        setPersonnel(loadedPersonnel);
-        setWarrants(loadedWarrants);
-        setOperations(loadedOperations);
+        updatePersonnelState(loadedPersonnel);
+        updateWarrantsState(loadedWarrants);
+        updateOperationsState(loadedOperations);
       } catch (err) {
         console.error('Error fetching data:', err);
       } finally {
@@ -82,7 +108,7 @@ export default function App() {
     initData();
   }, []);
 
-  // Auto-refresh Cases (ToDoList), Warrants & Case Operations when user switches back to this browser tab
+  // Auto-refresh Cases, Personnel, Warrants & Case Operations when user switches back to this browser tab
   useEffect(() => {
     let lastFocusRefresh = Date.now();
     const handleWindowFocus = async () => {
@@ -99,16 +125,18 @@ export default function App() {
       if (Date.now() - lastFocusRefresh < 12000) return;
       lastFocusRefresh = Date.now();
       try {
-        const [freshCases, freshWarrants, freshOps] = await Promise.all([
+        const [freshCases, freshPersonnel, freshWarrants, freshOps] = await Promise.all([
           getCases(),
+          getPersonnel(),
           getWarrants(),
           getOperations()
         ]);
-        if (Array.isArray(freshCases) && !isSyncingCasesRef.current) {
-          updateCasesState(freshCases);
+        if (!isSyncingCasesRef.current) {
+          if (Array.isArray(freshCases)) updateCasesState(freshCases);
+          if (Array.isArray(freshPersonnel)) updatePersonnelState(freshPersonnel);
+          if (Array.isArray(freshWarrants)) updateWarrantsState(freshWarrants);
+          if (Array.isArray(freshOps)) updateOperationsState(freshOps);
         }
-        if (Array.isArray(freshWarrants)) setWarrants(freshWarrants);
-        if (Array.isArray(freshOps)) setOperations(freshOps);
       } catch {
         // ignore background focus sync error
       }
@@ -166,7 +194,8 @@ export default function App() {
     setIsLoginModalOpen(true);
   };
 
-  const runCaseSyncOp = async (fn) => {
+  const runCaseSyncOp = async (fn, collectionName = 'cases', onItems = null) => {
+    pendingSyncCountRef.current += 1;
     isSyncingCasesRef.current = true;
     setIsSyncingCases(true);
     setCaseSyncError('');
@@ -175,16 +204,35 @@ export default function App() {
       if (res && Array.isArray(res.cases)) {
         updateCasesState(res.cases);
       }
+      if (res && Array.isArray(res.items) && typeof onItems === 'function') {
+        onItems(res.items);
+      }
+      if (res && Array.isArray(res.updatedCases)) {
+        updateCasesState(res.updatedCases);
+      }
+      if (res && Array.isArray(res.updatedOperations)) {
+        updateOperationsState(res.updatedOperations);
+      }
+      if (res && Array.isArray(res.updatedWarrants)) {
+        updateWarrantsState(res.updatedWarrants);
+      }
       if (res && (res.ok === false || res.synced === false)) {
+        failedSyncCollectionRef.current = collectionName;
         setCaseSyncError(res.error || 'ไม่สามารถซิงค์ข้อมูลลง Google Sheet ได้');
+      } else {
+        failedSyncCollectionRef.current = null;
       }
       return res;
     } catch (err) {
+      failedSyncCollectionRef.current = collectionName;
       setCaseSyncError(err.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
       return { ok: false, synced: false, error: err.message };
     } finally {
-      isSyncingCasesRef.current = false;
-      setIsSyncingCases(false);
+      pendingSyncCountRef.current = Math.max(0, pendingSyncCountRef.current - 1);
+      if (pendingSyncCountRef.current === 0) {
+        isSyncingCasesRef.current = false;
+        setIsSyncingCases(false);
+      }
     }
   };
 
@@ -296,18 +344,53 @@ export default function App() {
   const handleSavePerson = async (personData) => {
     const id = personData.id || `per-${Date.now()}`;
     const record = { ...personData, id };
-    const exists = personnel.some(p => p.id === id);
+    const current = personnelRef.current;
+    const oldPerson = current.find(p => p.id === id);
+    const exists = !!oldPerson;
     const updated = exists
-      ? personnel.map(p => (p.id === id ? record : p))
-      : [...personnel, record];
-    setPersonnel(updated);
-    await savePersonnel(updated);
+      ? current.map(p => (p.id === id ? record : p))
+      : [...current, record];
+    updatePersonnelState(updated);
+
+    if (oldPerson) {
+      const oldFullKey = `${oldPerson.firstName || ''}${oldPerson.lastName || ''}`.replace(/\s+/g, '');
+      const newFullName = `${record.rank || record.prefix || ''}${record.firstName || ''} ${record.lastName || ''}`.trim();
+      if (oldFullKey && newFullName) {
+        const nextUsers = users.map(u => {
+          const uNorm = String(u.name || '').replace(/\s+/g, '');
+          if (u.id === id || (oldFullKey && uNorm.includes(oldFullKey))) {
+            return { ...u, name: newFullName, rank: record.positionDetail || record.position || u.rank };
+          }
+          return u;
+        });
+        setUsers(nextUsers);
+        saveUsers(nextUsers);
+        if (currentUser) {
+          const curNorm = String(currentUser.name || '').replace(/\s+/g, '');
+          if (currentUser.id === id || curNorm.includes(oldFullKey)) {
+            const nextCur = { ...currentUser, name: newFullName, rank: record.positionDetail || record.position || currentUser.rank };
+            setCurrentUserState(nextCur);
+            setCurrentUser(nextCur);
+          }
+        }
+      }
+    }
+
+    await runCaseSyncOp(
+      () => (exists ? updatePersonnelItem(id, record) : createPersonnelItem(record)),
+      'personnel',
+      updatePersonnelState
+    );
   };
 
   const handleDeletePerson = async (personId) => {
-    const updated = personnel.filter(p => p.id !== personId);
-    setPersonnel(updated);
-    await savePersonnel(updated);
+    const updated = personnelRef.current.filter(p => p.id !== personId);
+    updatePersonnelState(updated);
+    await runCaseSyncOp(
+      () => deletePersonnelItem(personId),
+      'personnel',
+      updatePersonnelState
+    );
   };
 
   // Warrants & Arrests handlers — supports saving a single warrant or a batch array of warrants (multi-suspect arrest)
@@ -319,28 +402,43 @@ export default function App() {
       ...w,
       id: w.id || `war-${Date.now()}-${idx}`
     }));
+    const current = warrantsRef.current;
     const byId = new Map(normalized.map((w) => [w.id, w]));
-    const updated = warrants.map((w) => (byId.has(w.id) ? { ...w, ...byId.get(w.id) } : w));
+    const updated = current.map((w) => (byId.has(w.id) ? { ...w, ...byId.get(w.id) } : w));
     for (const item of normalized) {
-      if (!warrants.some((w) => w.id === item.id)) {
+      if (!current.some((w) => w.id === item.id)) {
         updated.push(item);
       }
     }
-    setWarrants(updated);
-    const synced = await saveWarrants(updated);
-    if (Array.isArray(synced)) {
-      setWarrants(synced);
+    updateWarrantsState(updated);
+
+    if (normalized.length === 1) {
+      const single = normalized[0];
+      const exists = current.some((w) => w.id === single.id);
+      const res = await runCaseSyncOp(
+        () => (exists ? updateWarrantItem(single.id, single) : createWarrantItem(single)),
+        'warrants',
+        updateWarrantsState
+      );
+      return res?.items || updated;
     }
-    return synced;
+
+    const res = await runCaseSyncOp(
+      () => saveWarrants(updated),
+      'warrants',
+      updateWarrantsState
+    );
+    return res?.items || updated;
   };
 
   const handleDeleteWarrant = async (warrantId) => {
-    const updated = warrants.filter(w => w.id !== warrantId);
-    setWarrants(updated);
-    const synced = await saveWarrants(updated);
-    if (Array.isArray(synced)) {
-      setWarrants(synced);
-    }
+    const updated = warrantsRef.current.filter(w => w.id !== warrantId);
+    updateWarrantsState(updated);
+    await runCaseSyncOp(
+      () => deleteWarrantItem(warrantId),
+      'warrants',
+      updateWarrantsState
+    );
   };
 
   const handleRefreshWarrants = async () => {
@@ -353,8 +451,10 @@ export default function App() {
         });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data.warrants)) setWarrants(data.warrants);
-          if (Array.isArray(data.operations)) setOperations(data.operations);
+          if (Array.isArray(data.personnel)) updatePersonnelState(data.personnel);
+          if (Array.isArray(data.cases)) updateCasesState(data.cases);
+          if (Array.isArray(data.warrants)) updateWarrantsState(data.warrants);
+          if (Array.isArray(data.operations)) updateOperationsState(data.operations);
           return;
         }
       }
@@ -362,36 +462,54 @@ export default function App() {
       console.warn('Sync from sheet failed:', err.message);
     }
     const fresh = await getWarrants();
-    setWarrants(fresh);
+    updateWarrantsState(fresh);
   };
 
   // Case Operations handlers — new operations append to the end of the list
   const handleSaveOperation = async (opData) => {
     const id = opData.id || `op-${Date.now()}`;
     const record = { ...opData, id };
-    const exists = operations.some(
+    const current = operationsRef.current;
+    const matched = current.find(
       (o) =>
         o.id === id ||
         (o.caseName || '').trim().toLowerCase() ===
           (record.caseName || '').trim().toLowerCase()
     );
-    const updated = exists
-      ? operations.map((o) =>
-          o.id === id ||
-          (o.caseName || '').trim().toLowerCase() ===
-            (record.caseName || '').trim().toLowerCase()
-            ? { ...o, ...record, id: o.id || id }
-            : o
-        )
-      : [...operations, record];
-    setOperations(updated);
-    await saveOperations(updated);
+    const effectiveId = matched?.id || id;
+    const finalRecord = { ...record, id: effectiveId };
+    const updated = matched
+      ? current.map((o) => (o.id === effectiveId ? { ...o, ...finalRecord } : o))
+      : [...current, finalRecord];
+    updateOperationsState(updated);
+    await runCaseSyncOp(
+      () => (matched ? updateOperationItem(effectiveId, finalRecord) : createOperationItem(finalRecord)),
+      'operations',
+      updateOperationsState
+    );
   };
 
   const handleDeleteOperation = async (opId) => {
-    const updated = operations.filter((o) => o.id !== opId);
-    setOperations(updated);
-    await saveOperations(updated);
+    const updated = operationsRef.current.filter((o) => o.id !== opId);
+    updateOperationsState(updated);
+    await runCaseSyncOp(
+      () => deleteOperationItem(opId),
+      'operations',
+      updateOperationsState
+    );
+  };
+
+  const handleRetryFailedSync = async () => {
+    const col = failedSyncCollectionRef.current;
+    if (col === 'personnel') {
+      await runCaseSyncOp(() => savePersonnel(personnelRef.current), 'personnel', updatePersonnelState);
+    } else if (col === 'warrants') {
+      await runCaseSyncOp(() => saveWarrants(warrantsRef.current), 'warrants', updateWarrantsState);
+    } else if (col === 'operations') {
+      await runCaseSyncOp(() => saveOperations(operationsRef.current), 'operations', updateOperationsState);
+    } else {
+      await runCaseSyncOp(() => saveCases(casesRef.current), 'cases', updateCasesState);
+    }
   };
 
   const handleJumpToArrestsCase = (caseName) => {
@@ -427,7 +545,7 @@ export default function App() {
             <span>⚠️ บันทึกลง Google Sheet ไม่สำเร็จ: {caseSyncError} (ข้อมูลอาจหายเมื่อเซิร์ฟเวอร์รีเซ็ต)</span>
             <button
               type="button"
-              onClick={() => runCaseSyncOp(() => saveCases(casesRef.current))}
+              onClick={handleRetryFailedSync}
               className="px-2.5 py-1 rounded bg-red-500/30 hover:bg-red-500/50 text-white font-semibold border border-red-400/40 transition"
             >
               ลองซิงค์ใหม่

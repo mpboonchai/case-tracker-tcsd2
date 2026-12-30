@@ -10,6 +10,7 @@ import {
   offloadImagesToDrive,
   pushCollectionToGas,
   pullAllFromGas,
+  waitForPendingPushes,
 } from './server-gsheet.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -216,41 +217,258 @@ function materializeWarrantOperations(operations = [], warrants = []) {
 let lastSheetPullAt = 0;
 const SHEET_PULL_TTL_MS = 10000;
 
+// Cascade personnel name / rank / position changes to Cases, Operations, and Warrants (+ Google Sheets)
+function escapeRegExp(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function cascadePersonnelChanges(oldPerson, newPerson, updatedPersonnelList) {
+  if (!oldPerson || !newPerson) return {};
+  const oldRank = (oldPerson.rank || oldPerson.prefix || '').trim();
+  const newRank = (newPerson.rank || newPerson.prefix || '').trim();
+  const oldFirst = (oldPerson.firstName || '').trim();
+  const oldLast = (oldPerson.lastName || '').trim();
+  const newFirst = (newPerson.firstName || '').trim();
+  const newLast = (newPerson.lastName || '').trim();
+  const oldPos = (oldPerson.positionDetail || oldPerson.position || '').trim();
+  const newPos = (newPerson.positionDetail || newPerson.position || '').trim();
+
+  const nameOrRankChanged =
+    oldRank !== newRank || oldFirst !== newFirst || oldLast !== newLast;
+  const positionChanged = oldPos !== newPos;
+  if (!nameOrRankChanged && !positionChanged) return {};
+
+  const newFull = `${newRank}${newFirst} ${newLast}`.trim();
+  const oldFirstLast = `${oldFirst} ${oldLast}`.trim();
+  const newFirstLast = `${newFirst} ${newLast}`.trim();
+
+  const matchesOldName = (text) => {
+    if (!text || !oldFirst) return false;
+    const norm = String(text).replace(/\s+/g, '');
+    const target = `${oldFirst}${oldLast}`;
+    return target.length > 0 && norm.includes(target);
+  };
+
+  const replaceNameInText = (text) => {
+    if (!text) return text;
+    let out = String(text);
+    if (oldRank && oldFirst && oldLast) {
+      const reWithRank = new RegExp(
+        `${escapeRegExp(oldRank)}\\s*${escapeRegExp(oldFirst)}\\s+${escapeRegExp(oldLast)}`,
+        'g'
+      );
+      out = out.replace(reWithRank, newFull);
+    }
+    if (oldFirst && oldLast) {
+      const reNoRank = new RegExp(
+        `${escapeRegExp(oldFirst)}\\s+${escapeRegExp(oldLast)}`,
+        'g'
+      );
+      if (out === text) {
+        out = out.replace(reNoRank, oldRank ? newFull : newFirstLast);
+      }
+    }
+    return out;
+  };
+
+  const result = {};
+
+  if (nameOrRankChanged) {
+    // 1. Update Operations ('เคสคดี')
+    const ops = readJson(OPERATIONS_FILE, []);
+    let opsChanged = false;
+    const nextOps = ops.map((op) => {
+      const byId = op.leadOfficerId && op.leadOfficerId === newPerson.id;
+      const byName = matchesOldName(op.leadOfficerName);
+      if (byId || byName) {
+        opsChanged = true;
+        return {
+          ...op,
+          leadOfficerId: op.leadOfficerId || newPerson.id,
+          leadOfficerName: newFull,
+        };
+      }
+      return op;
+    });
+    if (opsChanged) {
+      writeJson(OPERATIONS_FILE, nextOps);
+      await pushCollectionToGas('operations', nextOps, updatedPersonnelList);
+      result.updatedOperations = nextOps;
+    }
+
+    // 2. Update Cases ('งานในความรับผิดชอบ')
+    const cases = readJson(CASES_FILE, []);
+    let casesChanged = false;
+    const nextCases = cases.map((c) => {
+      const byId = c.assignedTo && c.assignedTo === newPerson.id;
+      const byName = matchesOldName(c.assignedToName);
+      if (byId || byName) {
+        const replaced = replaceNameInText(c.assignedToName || '');
+        const nextAssignedName =
+          replaced && replaced !== c.assignedToName
+            ? replaced
+            : byId && (!c.assignedToName || matchesOldName(c.assignedToName))
+              ? newFull
+              : c.assignedToName;
+        if (nextAssignedName !== c.assignedToName) {
+          casesChanged = true;
+          return { ...c, assignedToName: nextAssignedName };
+        }
+      }
+      return c;
+    });
+    if (casesChanged) {
+      writeJson(CASES_FILE, nextCases);
+      await pushCollectionToGas('cases', nextCases, updatedPersonnelList);
+      result.updatedCases = nextCases;
+    }
+  }
+
+  // 3. Update Warrants ('การจับกุม') - handoverOfficer text + re-sync sheet columns if referenced by ID
+  const warrants = readJson(WARRANTS_FILE, []);
+  let warrantsFileChanged = false;
+  let warrantsSheetNeedsSync = false;
+  const nextWarrants = warrants.map((w) => {
+    const refsId =
+      w.notifierId === newPerson.id ||
+      w.recorderId === newPerson.id ||
+      w.controllerId === newPerson.id ||
+      (Array.isArray(w.arrestingOfficers) && w.arrestingOfficers.includes(newPerson.id));
+    if (refsId) {
+      warrantsSheetNeedsSync = true;
+    }
+    if (nameOrRankChanged && matchesOldName(w.handoverOfficer)) {
+      const nextHandover = replaceNameInText(w.handoverOfficer);
+      if (nextHandover !== w.handoverOfficer) {
+        warrantsFileChanged = true;
+        warrantsSheetNeedsSync = true;
+        return { ...w, handoverOfficer: nextHandover };
+      }
+    }
+    return w;
+  });
+  if (warrantsFileChanged) {
+    writeJson(WARRANTS_FILE, nextWarrants);
+    result.updatedWarrants = nextWarrants;
+  }
+  if (warrantsSheetNeedsSync) {
+    await pushCollectionToGas('warrants', nextWarrants, updatedPersonnelList);
+  }
+
+  return result;
+}
+
 const registerCollectionRoutes = (routeName, filePath, idPrefix) => {
   app.get(`/api/${routeName}`, async (_req, res) => {
-    if (
-      (routeName === 'warrants' || routeName === 'operations') &&
-      Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS
-    ) {
+    if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
       await syncFromGoogleSheet();
     }
     res.json(readJson(filePath, []));
   });
 
-  app.post(`/api/${routeName}`, (req, res) => {
-    const item = req.body;
+  app.post(`/api/${routeName}`, async (req, res) => {
+    if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
+      await syncFromGoogleSheet();
+    }
+    let item = { ...req.body };
     if (!item.id) item.id = `${idPrefix}-${Date.now()}`;
     const list = readJson(filePath, []);
-    list.push(item);
+    const existingIdx = list.findIndex((i) => i.id === item.id);
+    if (routeName === 'warrants' && getGasWebhookUrl()) {
+      const prevList = existingIdx !== -1 ? [list[existingIdx]] : [];
+      const [offloaded] = await offloadImagesToDrive([item], prevList);
+      if (offloaded) item = offloaded;
+    }
+    if (existingIdx !== -1) {
+      list[existingIdx] = { ...list[existingIdx], ...item };
+    } else {
+      list.push(item);
+    }
     writeJson(filePath, list);
-    res.status(201).json(item);
+    const personnel = readJson(PERSONNEL_FILE, []);
+    const gas = await pushCollectionToGas(routeName, list, personnel);
+    if (routeName === 'warrants') {
+      const currentOps = readJson(OPERATIONS_FILE, []);
+      const { ops, added } = materializeWarrantOperations(currentOps, list);
+      if (added > 0) {
+        writeJson(OPERATIONS_FILE, ops);
+        await pushCollectionToGas('operations', ops, personnel);
+      }
+    }
+    if (gas.synced) {
+      lastSheetPullAt = Date.now();
+    }
+    res.status(201).json({
+      ...item,
+      item,
+      items: list,
+      googleSheetSynced: gas.synced,
+      gasError: gas.error || null
+    });
   });
 
-  app.put(`/api/${routeName}/:id`, (req, res) => {
+  app.put(`/api/${routeName}/:id`, async (req, res) => {
+    if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
+      await syncFromGoogleSheet();
+    }
     const { id } = req.params;
     const list = readJson(filePath, []);
     const index = list.findIndex((i) => i.id === id);
     if (index === -1) return res.status(404).json({ error: 'Not found' });
-    list[index] = { ...list[index], ...req.body };
+    const previousItem = list[index];
+    let merged = { ...previousItem, ...req.body, id };
+    if (routeName === 'warrants' && getGasWebhookUrl()) {
+      const [offloaded] = await offloadImagesToDrive([merged], [previousItem]);
+      if (offloaded) merged = offloaded;
+    }
+    list[index] = merged;
     writeJson(filePath, list);
-    res.json(list[index]);
+    const personnel = readJson(PERSONNEL_FILE, []);
+    const gas = await pushCollectionToGas(routeName, list, personnel);
+    let cascadeResult = {};
+    if (routeName === 'personnel') {
+      cascadeResult = await cascadePersonnelChanges(previousItem, merged, list);
+    }
+    if (routeName === 'warrants') {
+      const currentOps = readJson(OPERATIONS_FILE, []);
+      const { ops, added } = materializeWarrantOperations(currentOps, list);
+      if (added > 0) {
+        writeJson(OPERATIONS_FILE, ops);
+        await pushCollectionToGas('operations', ops, personnel);
+      }
+    }
+    if (gas.synced) {
+      lastSheetPullAt = Date.now();
+    }
+    res.json({
+      ...list[index],
+      item: list[index],
+      items: list,
+      ...cascadeResult,
+      googleSheetSynced: gas.synced,
+      gasError: gas.error || null
+    });
   });
 
-  app.delete(`/api/${routeName}/:id`, (req, res) => {
+  app.delete(`/api/${routeName}/:id`, async (req, res) => {
+    if (Date.now() - lastSheetPullAt > SHEET_PULL_TTL_MS) {
+      await syncFromGoogleSheet();
+    }
     const { id } = req.params;
     const list = readJson(filePath, []).filter((i) => i.id !== id);
     writeJson(filePath, list);
-    res.json({ success: true, id });
+    const personnel = readJson(PERSONNEL_FILE, []);
+    const gas = await pushCollectionToGas(routeName, list, personnel);
+    if (gas.synced) {
+      lastSheetPullAt = Date.now();
+    }
+    res.json({
+      success: true,
+      id,
+      items: list,
+      googleSheetSynced: gas.synced,
+      gasError: gas.error || null
+    });
   });
 
   app.post(`/api/${routeName}/sync`, async (req, res) => {
@@ -271,8 +489,16 @@ const registerCollectionRoutes = (routeName, filePath, idPrefix) => {
         await pushCollectionToGas('operations', ops, personnel);
       }
     }
-    lastSheetPullAt = Date.now();
-    res.json({ success: true, count: items.length, googleSheetSynced: gas.synced, items });
+    if (gas.synced) {
+      lastSheetPullAt = Date.now();
+    }
+    res.json({
+      success: true,
+      count: items.length,
+      googleSheetSynced: gas.synced,
+      gasError: gas.error || null,
+      items
+    });
   });
 };
 
@@ -335,6 +561,7 @@ async function syncFromGoogleSheet() {
   }
   activeSheetPullPromise = (async () => {
     try {
+      await waitForPendingPushes();
       const personnel = readJson(PERSONNEL_FILE, []);
       const localCases = readJson(CASES_FILE, []);
       const localWarrants = readJson(WARRANTS_FILE, []);
@@ -347,6 +574,9 @@ async function syncFromGoogleSheet() {
       });
       if (!pulled.success) return { synced: false, error: pulled.error };
 
+      if (Array.isArray(pulled.personnel)) {
+        writeJson(PERSONNEL_FILE, pulled.personnel);
+      }
       if (Array.isArray(pulled.cases)) {
         writeJson(CASES_FILE, pulled.cases);
       }
@@ -359,10 +589,11 @@ async function syncFromGoogleSheet() {
       }
       lastSheetPullAt = Date.now();
       console.log(
-        `[GAS Sync] Hydrated from Google Sheet: cases=${pulled.cases?.length ?? 0}, warrants=${pulled.warrants?.length ?? 0}, operations=${pulled.operations?.length ?? 0}`
+        `[GAS Sync] Hydrated from Google Sheet: personnel=${pulled.personnel?.length ?? 0}, cases=${pulled.cases?.length ?? 0}, warrants=${pulled.warrants?.length ?? 0}, operations=${pulled.operations?.length ?? 0}`
       );
       return {
         synced: true,
+        personnelCount: pulled.personnel?.length ?? 0,
         casesCount: pulled.cases?.length ?? 0,
         warrantsCount: pulled.warrants?.length ?? 0,
         operationsCount: pulled.operations?.length ?? 0,
@@ -381,6 +612,7 @@ app.post('/api/sync-from-sheet', async (_req, res) => {
   const result = await syncFromGoogleSheet();
   res.json({
     ...result,
+    personnel: readJson(PERSONNEL_FILE, []),
     cases: readJson(CASES_FILE, []),
     warrants: readJson(WARRANTS_FILE, []),
     operations: readJson(OPERATIONS_FILE, []),
